@@ -16,10 +16,10 @@ export default function GovernmentJobsAdmin() {
   const [stats, setStats] = useState(null);
   const [loadingStats, setLoadingStats] = useState(true);
 
-  // Job Listing State
+  // Job Listing State (Default 10 per page as requested)
   const [jobs, setJobs] = useState([]);
   const [loadingJobs, setLoadingJobs] = useState(false);
-  const [pagination, setPagination] = useState({ page: 1, limit: 15, total: 0, pages: 1 });
+  const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, pages: 1 });
 
   // Filters
   const [search, setSearch] = useState('');
@@ -108,13 +108,15 @@ export default function GovernmentJobsAdmin() {
       const res = await api.get('/government-jobs/admin', { params });
       if (res.data?.success) {
         setJobs(res.data.data || []);
-        if (res.data.pagination) {
-          setPagination(p => ({
-            ...p,
-            total: res.data.pagination.total,
-            pages: res.data.pagination.pages,
-          }));
-        }
+        const total = res.data.pagination?.total ?? res.data.total ?? 0;
+        const limit = res.data.pagination?.limit ?? res.data.limit ?? pagination.limit ?? 10;
+        const pages = res.data.pagination?.totalPages || res.data.pagination?.pages || res.data.totalPages || res.data.pages || Math.ceil(total / limit) || 1;
+        setPagination(p => ({
+          ...p,
+          total,
+          limit,
+          pages,
+        }));
       }
     } catch (err) {
       console.error('Failed to load jobs:', err);
@@ -678,7 +680,10 @@ export default function GovernmentJobsAdmin() {
                 type="text"
                 placeholder="Search job title, organization, or source..."
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPagination(p => ({ ...p, page: 1 }));
+                }}
                 onKeyDown={(e) => e.key === 'Enter' && fetchJobs()}
                 className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
               />
@@ -749,6 +754,7 @@ export default function GovernmentJobsAdmin() {
                   const [b, o] = e.target.value.split('-');
                   setSortBy(b);
                   setSortOrder(o);
+                  setPagination(p => ({ ...p, page: 1 }));
                 }}
                 className="px-3 py-2 border border-gray-200 rounded-xl text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 text-gray-700"
               >
@@ -766,6 +772,7 @@ export default function GovernmentJobsAdmin() {
                     setLevelFilter('');
                     setStateFilter('');
                     setStatusFilter('');
+                    setPagination(p => ({ ...p, page: 1 }));
                   }}
                   className="px-2.5 py-2 text-xs text-rose-600 hover:bg-rose-50 rounded-xl transition-colors font-medium"
                 >
@@ -988,29 +995,71 @@ export default function GovernmentJobsAdmin() {
               </div>
             )}
 
-            {/* Pagination */}
-            {pagination.pages > 1 && (
-              <div className="px-4 py-3 border-t border-gray-100 flex items-center justify-between">
-                <span className="text-xs text-gray-500">
-                  Showing {jobs.length} of {pagination.total} jobs (Page {pagination.page} of {pagination.pages})
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    disabled={pagination.page <= 1}
-                    onClick={() => setPagination(p => ({ ...p, page: p.page - 1 }))}
-                    className="p-1.5 border border-gray-200 rounded-lg text-xs font-semibold disabled:opacity-40 hover:bg-gray-50 transition-colors"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <span className="text-xs font-semibold px-2 text-gray-700">{pagination.page}</span>
-                  <button
-                    disabled={pagination.page >= pagination.pages}
-                    onClick={() => setPagination(p => ({ ...p, page: p.page + 1 }))}
-                    className="p-1.5 border border-gray-200 rounded-lg text-xs font-semibold disabled:opacity-40 hover:bg-gray-50 transition-colors"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
+            {/* Pagination Controls - 10 jobs per page with Next / Previous */}
+            {pagination.total > 0 && (
+              <div className="px-4 py-3.5 border-t border-gray-100 flex flex-col sm:flex-row items-center justify-between gap-3 bg-gray-50/50">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-gray-500">
+                    Showing <strong className="text-gray-900 font-bold">{(pagination.page - 1) * pagination.limit + 1}</strong>–<strong className="text-gray-900 font-bold">{Math.min(pagination.page * pagination.limit, pagination.total)}</strong> of <strong className="text-gray-900 font-bold">{pagination.total}</strong> recruitments
+                  </span>
+                  <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-gray-200/70 text-gray-700">
+                    10 per page
+                  </span>
                 </div>
+
+                {pagination.pages > 1 && (
+                  <div className="flex items-center gap-1.5 flex-wrap justify-center">
+                    {/* Previous Button */}
+                    <button
+                      disabled={pagination.page <= 1}
+                      onClick={() => setPagination(p => ({ ...p, page: Math.max(1, p.page - 1) }))}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 bg-white hover:bg-gray-100 hover:border-gray-300 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-2xs"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      <span>Previous</span>
+                    </button>
+
+                    {/* Numeric Page Buttons */}
+                    <div className="flex items-center gap-1">
+                      {Array.from({ length: pagination.pages }, (_, i) => i + 1)
+                        .filter(num => {
+                          if (pagination.pages <= 7) return true;
+                          return num === 1 || num === pagination.pages || Math.abs(num - pagination.page) <= 1;
+                        })
+                        .map((num, idx, arr) => {
+                          const prevNum = arr[idx - 1];
+                          const showEllipsis = prevNum && num - prevNum > 1;
+                          return (
+                            <React.Fragment key={num}>
+                              {showEllipsis && (
+                                <span className="px-1 text-xs text-gray-400 font-bold">...</span>
+                              )}
+                              <button
+                                onClick={() => setPagination(p => ({ ...p, page: num }))}
+                                className={`min-w-8 h-8 px-2 rounded-lg text-xs font-bold transition-all ${
+                                  pagination.page === num
+                                    ? 'bg-indigo-600 text-white shadow-xs'
+                                    : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-100'
+                                }`}
+                              >
+                                {num}
+                              </button>
+                            </React.Fragment>
+                          );
+                        })}
+                    </div>
+
+                    {/* Next Button */}
+                    <button
+                      disabled={pagination.page >= pagination.pages}
+                      onClick={() => setPagination(p => ({ ...p, page: Math.min(p.pages, p.page + 1) }))}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 bg-white hover:bg-gray-100 hover:border-gray-300 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-2xs"
+                    >
+                      <span>Next</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>

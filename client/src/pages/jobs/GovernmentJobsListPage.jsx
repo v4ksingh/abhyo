@@ -57,7 +57,7 @@ export default function GovernmentJobsListPage() {
   const [selectedState, setSelectedState] = useState(''); // Specific Indian state
   const [deadlineFilter, setDeadlineFilter] = useState('all'); // all, closingSoon, highVacancies
   const [sortBy, setSortBy] = useState('latest'); // latest, deadline, vacancies
-  const [pagination, setPagination] = useState({ page: 1, limit: 12, total: 0, pages: 1 });
+  const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, pages: 1 });
   const [dbCategories, setDbCategories] = useState([]);
 
   // Fetch dynamic categories from /categories/public (managed at /admin/categories)
@@ -119,13 +119,15 @@ export default function GovernmentJobsListPage() {
       .then(res => {
         if (isMounted && res.success) {
           setJobs(res.data || []);
-          if (res.pagination) {
-            setPagination(p => ({
-              ...p,
-              total: res.pagination.total || (res.data ? res.data.length : 0),
-              pages: res.pagination.pages || 1,
-            }));
-          }
+          const total = res.pagination?.total ?? res.total ?? (res.data ? res.data.length : 0);
+          const limit = res.pagination?.limit ?? res.limit ?? pagination.limit ?? 10;
+          const pages = res.pagination?.totalPages || res.pagination?.pages || res.totalPages || res.pages || Math.ceil(total / limit) || 1;
+          setPagination(p => ({
+            ...p,
+            total,
+            limit,
+            pages,
+          }));
         }
       })
       .catch(err => console.error('Failed to load public government jobs:', err))
@@ -770,30 +772,65 @@ export default function GovernmentJobsListPage() {
 
         {/* Pagination */}
         {pagination.pages > 1 && (
-          <div className="pt-8 border-t border-slate-200 flex items-center justify-center gap-3">
-            <button
-              disabled={pagination.page <= 1}
-              onClick={() => {
-                setPagination(p => ({ ...p, page: p.page - 1 }));
-                window.scrollTo({ top: 400, behavior: 'smooth' });
-              }}
-              className="px-5 py-2.5 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-white hover:border-indigo-400 disabled:opacity-40 transition-all shadow-xs"
-            >
-              ← Previous Page
-            </button>
-            <span className="text-xs font-extrabold text-slate-600 bg-white px-4 py-2 rounded-xl border border-slate-200 shadow-xs">
-              Page {pagination.page} of {pagination.pages}
-            </span>
-            <button
-              disabled={pagination.page >= pagination.pages}
-              onClick={() => {
-                setPagination(p => ({ ...p, page: p.page + 1 }));
-                window.scrollTo({ top: 400, behavior: 'smooth' });
-              }}
-              className="px-5 py-2.5 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-white hover:border-indigo-400 disabled:opacity-40 transition-all shadow-xs"
-            >
-              Next Page →
-            </button>
+          <div className="pt-8 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="text-xs font-bold text-slate-500">
+              Showing {(pagination.page - 1) * pagination.limit + 1}–{Math.min(pagination.page * pagination.limit, pagination.total)} of {pagination.total} openings
+            </div>
+            <div className="flex items-center gap-2 flex-wrap justify-center">
+              <button
+                disabled={pagination.page <= 1}
+                onClick={() => {
+                  setPagination(p => ({ ...p, page: Math.max(1, p.page - 1) }));
+                  window.scrollTo({ top: 400, behavior: 'smooth' });
+                }}
+                className="px-4 py-2 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-white hover:border-indigo-400 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-xs"
+              >
+                ← Previous
+              </button>
+
+              <div className="flex items-center gap-1">
+                {Array.from({ length: pagination.pages }, (_, i) => i + 1)
+                  .filter(num => {
+                    if (pagination.pages <= 7) return true;
+                    return num === 1 || num === pagination.pages || Math.abs(num - pagination.page) <= 1;
+                  })
+                  .map((num, idx, arr) => {
+                    const prevNum = arr[idx - 1];
+                    const showEllipsis = prevNum && num - prevNum > 1;
+                    return (
+                      <React.Fragment key={num}>
+                        {showEllipsis && (
+                          <span className="px-1 text-xs text-slate-400 font-bold">...</span>
+                        )}
+                        <button
+                          onClick={() => {
+                            setPagination(p => ({ ...p, page: num }));
+                            window.scrollTo({ top: 400, behavior: 'smooth' });
+                          }}
+                          className={`min-w-9 h-9 px-2 rounded-xl text-xs font-black transition-all ${
+                            pagination.page === num
+                              ? 'bg-indigo-600 text-white shadow-md'
+                              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-indigo-300'
+                          }`}
+                        >
+                          {num}
+                        </button>
+                      </React.Fragment>
+                    );
+                  })}
+              </div>
+
+              <button
+                disabled={pagination.page >= pagination.pages}
+                onClick={() => {
+                  setPagination(p => ({ ...p, page: Math.min(p.pages, p.page + 1) }));
+                  window.scrollTo({ top: 400, behavior: 'smooth' });
+                }}
+                className="px-4 py-2 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-white hover:border-indigo-400 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-xs"
+              >
+                Next →
+              </button>
+            </div>
           </div>
         )}
 

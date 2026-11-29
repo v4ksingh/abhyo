@@ -360,7 +360,7 @@ exports.webhookImportJobs = async (req, res) => {
 exports.adminGetJobs = async (req, res) => {
   try {
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 15));
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
     const offset = (page - 1) * limit;
 
     const { status, category, organization, source, search, sortBy, sortOrder, deadlineFilter } = req.query;
@@ -431,13 +431,23 @@ exports.adminGetJobs = async (req, res) => {
       ],
     });
 
+    const totalPages = Math.ceil(count / limit) || 1;
+
     res.json({
       success: true,
       data: rows,
       total: count,
       page,
       limit,
-      totalPages: Math.ceil(count / limit),
+      totalPages,
+      pages: totalPages,
+      pagination: {
+        total: count,
+        page,
+        limit,
+        pages: totalPages,
+        totalPages,
+      },
     });
   } catch (err) {
     console.error('[adminGetJobs Error]:', err);
@@ -904,7 +914,7 @@ exports.adminGenerateThumbnail = async (req, res) => {
 exports.publicGetJobs = async (req, res) => {
   try {
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 12));
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 10));
     const offset = (page - 1) * limit;
 
     const { category, search, deadlineFilter, featured, jobLevel, state } = req.query;
@@ -964,13 +974,23 @@ exports.publicGetJobs = async (req, res) => {
 
     const sanitizedRows = rows.map(sanitizePublicJob);
 
+    const totalPages = Math.ceil(count / limit) || 1;
+
     res.json({
       success: true,
       data: sanitizedRows,
       total: count,
       page,
       limit,
-      totalPages: Math.ceil(count / limit),
+      totalPages,
+      pages: totalPages,
+      pagination: {
+        total: count,
+        page,
+        limit,
+        pages: totalPages,
+        totalPages,
+      },
     });
   } catch (err) {
     console.error('[publicGetJobs Error]:', err);
