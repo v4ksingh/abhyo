@@ -127,8 +127,13 @@ app.get('/api/health', (req, res) => {
   res.json({ success: true, message: 'MockTest LMS API running (MySQL)', timestamp: new Date().toISOString() });
 });
 
-// ── Dynamic Public Sitemap ──
-const { generateSitemapXml } = require('./utils/sitemap.util');
+// ── Dynamic Public Sitemaps ──
+const {
+  generateSitemapXml,
+  generateJobsSitemapXml,
+  generateInstitutesSitemapXml,
+} = require('./utils/sitemap.util');
+
 app.get(['/sitemap.xml', '/api/sitemap.xml'], async (req, res) => {
   try {
     const { xml } = await generateSitemapXml();
@@ -136,6 +141,26 @@ app.get(['/sitemap.xml', '/api/sitemap.xml'], async (req, res) => {
     res.send(xml);
   } catch (err) {
     res.status(500).send('Error generating sitemap');
+  }
+});
+
+app.get(['/sitemap-jobs.xml', '/api/sitemap-jobs.xml'], async (req, res) => {
+  try {
+    const { xml } = await generateJobsSitemapXml();
+    res.header('Content-Type', 'application/xml');
+    res.send(xml);
+  } catch (err) {
+    res.status(500).send('Error generating jobs sitemap');
+  }
+});
+
+app.get(['/sitemap-institutes.xml', '/api/sitemap-institutes.xml'], async (req, res) => {
+  try {
+    const { xml } = await generateInstitutesSitemapXml();
+    res.header('Content-Type', 'application/xml');
+    res.send(xml);
+  } catch (err) {
+    res.status(500).send('Error generating institutes sitemap');
   }
 });
 

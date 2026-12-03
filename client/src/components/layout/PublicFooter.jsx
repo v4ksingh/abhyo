@@ -24,8 +24,8 @@ import api from '../../lib/api';
 
 
 const footerLinks = [
-  { title: 'Platform', links: [{ label: 'Olympiad', to: '/olympiad' }, { label: 'Awards & Scholarships', to: '/olympiad/awards' }, { label: 'Exam Series', to: '/categories' }, { label: 'Upcoming Exams', to: '/upcoming-exams' }, { label: 'Video Series', to: '/video-series' }, { label: 'eBooks', to: '/ebooks' }, { label: 'Live Tests', to: '/live-test' }, { label: 'Pricing', to: '/plans' }, { label: 'For Institutes', to: '/institutes' }] },
-  { title: 'Exams', links: [{ label: 'UPSC', to: '/upcoming-exams' }, { label: 'SSC', to: '/upcoming-exams' }, { label: 'Banking', to: '/upcoming-exams' }, { label: 'Railway', to: '/upcoming-exams' }, { label: 'State PCS', to: '/upcoming-exams' }] },
+  { title: 'Platform', links: [{ label: 'Olympiad', to: '/olympiad' }, { label: 'Awards & Scholarships', to: '/olympiad/awards' }, { label: 'Exam Series', to: '/categories' }, { label: 'Govt Jobs', to: '/government-jobs' }, { label: 'Video Series', to: '/video-series' }, { label: 'eBooks', to: '/ebooks' }, { label: 'Live Tests', to: '/live-test' }, { label: 'Pricing', to: '/plans' }, { label: 'For Institutes', to: '/institutes' }] },
+  { title: 'Exams', links: [{ label: 'UPSC', to: '/government-jobs?category=UPSC' }, { label: 'SSC', to: '/government-jobs?category=SSC' }, { label: 'Banking', to: '/government-jobs?category=Banking' }, { label: 'Railway', to: '/government-jobs?category=Railway' }, { label: 'State PCS', to: '/government-jobs?category=State%20PSC' }] },
   { title: 'Company', links: [{ label: 'About Us', to: '/about' }, { label: 'Blog', to: '/blog' }, { label: 'Contact', to: '/contact' }, { label: 'Privacy Policy', to: '/privacy-policy' }, { label: 'Terms & Conditions', to: '/terms' }, { label: 'Refund Policy', to: '/refund-policy' }] },
 ];
 

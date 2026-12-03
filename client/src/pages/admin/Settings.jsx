@@ -620,7 +620,7 @@ export default function AdminSettings() {
               </div>
 
               {/* Quick links */}
-              <div className="flex items-center gap-2 pt-2 border-t border-emerald-100/80">
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-emerald-100/80">
                 <a
                   href={sitemapInfo?.sitemapUrl || 'https://abhyo.com/sitemap.xml'}
                   target="_blank"
@@ -628,7 +628,27 @@ export default function AdminSettings() {
                   className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800 bg-white/80 hover:bg-white px-2.5 py-1 rounded-lg border border-emerald-200 transition-colors shadow-2xs"
                 >
                   <Eye size={12} />
-                  View sitemap.xml
+                  sitemap.xml
+                  <ExternalLink size={11} className="opacity-70" />
+                </a>
+                <a
+                  href={sitemapInfo?.jobsSitemapUrl || 'https://abhyo.com/sitemap-jobs.xml'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-800 bg-white/80 hover:bg-white px-2.5 py-1 rounded-lg border border-indigo-200 transition-colors shadow-2xs"
+                >
+                  <Eye size={12} />
+                  sitemap-jobs.xml
+                  <ExternalLink size={11} className="opacity-70" />
+                </a>
+                <a
+                  href={sitemapInfo?.institutesSitemapUrl || 'https://abhyo.com/sitemap-institutes.xml'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-violet-700 hover:text-violet-800 bg-white/80 hover:bg-white px-2.5 py-1 rounded-lg border border-violet-200 transition-colors shadow-2xs"
+                >
+                  <Eye size={12} />
+                  sitemap-institutes.xml
                   <ExternalLink size={11} className="opacity-70" />
                 </a>
                 <a
@@ -637,7 +657,7 @@ export default function AdminSettings() {
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-800 bg-white/80 hover:bg-white px-2.5 py-1 rounded-lg border border-slate-200 transition-colors shadow-2xs"
                 >
-                  View robots.txt
+                  robots.txt
                   <ExternalLink size={11} className="opacity-70" />
                 </a>
               </div>
@@ -662,7 +682,7 @@ export default function AdminSettings() {
             <div>
               <span className="text-xs font-medium text-slate-600 block mb-1.5">Includes Dynamic Content:</span>
               <div className="flex flex-wrap gap-1.5 text-[11px]">
-                {['18 Static Pages', '23 Upcoming Exams', 'Exam Series', 'Video Series', 'Courses', 'Institutes', 'Olympiads', 'E-Books', 'Blog Posts'].map((tag) => (
+                {['18 Static Pages', 'Government Jobs', 'Exam Series', 'Video Series', 'Courses', 'Institutes', 'Olympiads', 'E-Books', 'Blog Posts'].map((tag) => (
                   <span key={tag} className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200/60 font-medium">
                     ✓ {tag}
                   </span>

@@ -4,6 +4,7 @@ const { Op } = require('sequelize');
 const { User, Institute } = require('../models');
 const { sendEmail } = require('../utils/email.util');
 const { sendSMS } = require('../utils/sms.util');
+const { makeUniqueInstituteSlug } = require('../utils/slug.util');
 
 // ─── Trial Activation Helper ──────────────────────────────
 async function activateTrialIfAvailable(userId, role) {
@@ -132,8 +133,12 @@ exports.register = async (req, res) => {
     // If registering as institute, create institute record
     if (role === 'institute') {
       const inviteCode = crypto.randomBytes(4).toString('hex').toUpperCase();
+      const resolvedName = instituteName || `${name}'s Institute`;
+      const slug = await makeUniqueInstituteSlug(Institute, resolvedName);
       const inst = await Institute.create({
-        name: instituteName || `${name}'s Institute`,
+        name: resolvedName,
+        slug,
+        isLandingEnabled: true,
         email,
         mobile,
         state: state || null,

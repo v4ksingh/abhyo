@@ -6,7 +6,6 @@ import useAuthStore from '../../store/authStore';
 const navLinks = [
   { label: 'Exam Series',    to: '/categories' },
   { label: 'Govt Jobs',      to: '/government-jobs' },
-  { label: 'Upcoming Exams', to: '/upcoming-exams' },
   { label: 'Video Series',   to: '/video-series' },
   { label: 'eBooks',         to: '/ebooks' },
   { label: 'Courses',        to: '/courses' },

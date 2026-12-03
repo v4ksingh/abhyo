@@ -3,20 +3,20 @@
  * Run: node scripts/generate-sitemap.js
  * or:  npm run sitemap
  *
- * Fetches dynamic slugs from the live API + local data and writes public/sitemap.xml
+ * Fetches all dynamic slugs from the live API (with full pagination)
+ * and writes public/sitemap.xml, public/sitemap-jobs.xml, and public/sitemap-institutes.xml
  */
 
 import { writeFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { EXAMS } from '../src/data/examsData.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = dirname(__filename);
 
-const BASE_URL = process.env.VITE_CLIENT_URL || 'https://abhyo.com';
-const API_URL  = process.env.VITE_API_URL    || 'https://abhyo.com/server/api';
-const OUT_FILE = join(__dirname, '../public/sitemap.xml');
+const BASE_URL = (process.env.VITE_CLIENT_URL || 'https://abhyo.com').replace(/\/+$/, '');
+const API_URL  = (process.env.VITE_API_URL    || 'https://abhyo.com/server/api').replace(/\/+$/, '');
+const PUBLIC_DIR = join(__dirname, '../public');
 
 // Static public routes
 const STATIC_ROUTES = [
@@ -24,12 +24,12 @@ const STATIC_ROUTES = [
   { path: '/tests',           priority: '0.9', changefreq: 'daily' },
   { path: '/exam-series',     priority: '0.9', changefreq: 'daily' },
   { path: '/video-series',    priority: '0.8', changefreq: 'weekly' },
-  { path: '/upcoming-exams',  priority: '0.9', changefreq: 'daily' },
+  { path: '/government-jobs', priority: '0.9', changefreq: 'daily' },
   { path: '/olympiad',        priority: '0.9', changefreq: 'daily' },
   { path: '/olympiad/awards', priority: '0.7', changefreq: 'weekly' },
   { path: '/categories',      priority: '0.8', changefreq: 'weekly' },
   { path: '/courses',         priority: '0.8', changefreq: 'weekly' },
-  { path: '/institutes',      priority: '0.7', changefreq: 'weekly' },
+  { path: '/institutes',      priority: '0.8', changefreq: 'daily' },
   { path: '/ebooks',          priority: '0.8', changefreq: 'weekly' },
   { path: '/plans',           priority: '0.8', changefreq: 'monthly' },
   { path: '/about',           priority: '0.5', changefreq: 'monthly' },
@@ -46,6 +46,27 @@ async function fetchJson(url) {
   return res.json();
 }
 
+async function fetchAllPaginated(endpointPath, pageLimit = 50) {
+  const all = [];
+  let page = 1;
+  let totalPages = 1;
+
+  do {
+    const sep = endpointPath.includes('?') ? '&' : '?';
+    const res = await fetchJson(`${API_URL}${endpointPath}${sep}limit=${pageLimit}&page=${page}`);
+    const items = Array.isArray(res.data) ? res.data : [];
+    all.push(...items);
+
+    const total = res.total ?? res.pagination?.total ?? items.length;
+    totalPages = res.totalPages ?? res.pagination?.totalPages ?? Math.ceil(total / pageLimit) ?? 1;
+
+    if (items.length < pageLimit) break;
+    page++;
+  } while (page <= totalPages && page <= 50);
+
+  return all;
+}
+
 function urlEntry(loc, priority = '0.7', changefreq = 'weekly', lastmod = null) {
   const today = lastmod || new Date().toISOString().split('T')[0];
   return `  <url>
@@ -56,120 +77,8 @@ function urlEntry(loc, priority = '0.7', changefreq = 'weekly', lastmod = null) 
   </url>`;
 }
 
-async function generate() {
-  console.log('🗺️  Generating sitemap.xml for', BASE_URL, 'using API', API_URL);
-  const seenUrls = new Set();
-  const entries = [];
-
-  const addUrl = (loc, priority = '0.7', changefreq = 'weekly', lastmod = null) => {
-    // Clean trailing slashes except for root
-    const normalizedLoc = loc === `${BASE_URL}/` ? loc : loc.replace(/\/+$/, '');
-    if (!seenUrls.has(normalizedLoc)) {
-      seenUrls.add(normalizedLoc);
-      entries.push(urlEntry(normalizedLoc, priority, changefreq, lastmod));
-    }
-  };
-
-  // 1. Static routes
-  for (const r of STATIC_ROUTES) {
-    addUrl(`${BASE_URL}${r.path}`, r.priority, r.changefreq);
-  }
-
-  // 2. Upcoming Exams (from local data catalog)
-  if (Array.isArray(EXAMS) && EXAMS.length > 0) {
-    console.log(`  → ${EXAMS.length} upcoming exams`);
-    for (const exam of EXAMS) {
-      if (exam.slug) {
-        addUrl(`${BASE_URL}/upcoming-exams/${exam.slug}`, '0.8', 'daily');
-      }
-    }
-  }
-
-  // 3. Exam series (dynamic from API)
-  try {
-    const res = await fetchJson(`${API_URL}/exam-series`);
-    const series = res.data || [];
-    console.log(`  → ${series.length} exam series`);
-    for (const s of series) {
-      if (s.slug) {
-        addUrl(`${BASE_URL}/exam-series/${s.slug}`, '0.8', 'weekly', s.updatedAt ? s.updatedAt.split('T')[0] : null);
-      }
-    }
-  } catch (e) { console.warn('  ⚠ exam-series:', e.message); }
-
-  // 4. Video series (dynamic from API)
-  try {
-    const res = await fetchJson(`${API_URL}/video-series`);
-    const series = res.data || [];
-    console.log(`  → ${series.length} video series`);
-    for (const s of series) {
-      if (s.slug) {
-        addUrl(`${BASE_URL}/video-series/${s.slug}`, '0.7', 'weekly', s.updatedAt ? s.updatedAt.split('T')[0] : null);
-      }
-    }
-  } catch (e) { console.warn('  ⚠ video-series:', e.message); }
-
-  // 5. Courses (dynamic from API)
-  try {
-    const res = await fetchJson(`${API_URL}/public/courses`);
-    const courses = res.data || [];
-    console.log(`  → ${courses.length} public courses`);
-    for (const c of courses) {
-      if (c.slug) {
-        addUrl(`${BASE_URL}/c/${c.slug}`, '0.8', 'weekly', c.updatedAt ? c.updatedAt.split('T')[0] : null);
-      }
-    }
-  } catch (e) { console.warn('  ⚠ courses:', e.message); }
-
-  // 6. Institutes with landing pages (dynamic from API)
-  try {
-    const res = await fetchJson(`${API_URL}/public/institutes?limit=500`);
-    const list = res.data || [];
-    console.log(`  → ${list.length} institutes`);
-    for (const inst of list) {
-      if (inst.slug) {
-        addUrl(`${BASE_URL}/i/${inst.slug}`, '0.7', 'monthly', inst.updatedAt ? inst.updatedAt.split('T')[0] : null);
-      }
-    }
-  } catch (e) { console.warn('  ⚠ institutes:', e.message); }
-
-  // 7. Olympiads (dynamic from API)
-  try {
-    const res = await fetchJson(`${API_URL}/olympiad/public/list`);
-    const olympiads = res.data || [];
-    console.log(`  → ${olympiads.length} public olympiads`);
-    for (const o of olympiads) {
-      if (o.slug || o.id) {
-        addUrl(`${BASE_URL}/olympiad/${o.slug || o.id}`, '0.8', 'daily', o.updatedAt ? o.updatedAt.split('T')[0] : null);
-      }
-    }
-  } catch (e) { console.warn('  ⚠ olympiads:', e.message); }
-
-  // 8. E-Books (dynamic from API)
-  try {
-    const res = await fetchJson(`${API_URL}/ebooks/public`);
-    const ebooks = res.data || [];
-    console.log(`  → ${ebooks.length} public ebooks`);
-    for (const eb of ebooks) {
-      if (eb.slug) {
-        addUrl(`${BASE_URL}/ebooks/${eb.slug}`, '0.7', 'weekly', eb.updatedAt ? eb.updatedAt.split('T')[0] : null);
-      }
-    }
-  } catch (e) { console.warn('  ⚠ ebooks:', e.message); }
-
-  // 9. Blog posts (dynamic from API)
-  try {
-    const res = await fetchJson(`${API_URL}/cms/blog`);
-    const posts = res.data || [];
-    console.log(`  → ${posts.length} blog posts`);
-    for (const p of posts) {
-      if (p.slug) {
-        addUrl(`${BASE_URL}/blog/${p.slug}`, '0.7', 'weekly', p.updatedAt ? p.updatedAt.split('T')[0] : null);
-      }
-    }
-  } catch (e) { console.warn('  ⚠ blog:', e.message); }
-
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+function buildUrlset(entries) {
+  return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset
   xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -178,9 +87,138 @@ async function generate() {
 ${entries.join('\n')}
 </urlset>
 `;
+}
 
-  writeFileSync(OUT_FILE, xml, 'utf8');
-  console.log(`✅ sitemap.xml → ${OUT_FILE} (${entries.length} URLs generated)`);
+function createCollector() {
+  const seen = new Set();
+  const entries = [];
+  const addUrl = (loc, priority = '0.7', changefreq = 'weekly', lastmod = null) => {
+    const normalizedLoc = loc === `${BASE_URL}/` ? loc : loc.replace(/\/+$/, '');
+    if (!seen.has(normalizedLoc)) {
+      seen.add(normalizedLoc);
+      entries.push(urlEntry(normalizedLoc, priority, changefreq, lastmod));
+    }
+  };
+  return { entries, addUrl };
+}
+
+async function generate() {
+  console.log('🗺️  Generating sitemaps for', BASE_URL, 'using API', API_URL);
+  const main = createCollector();
+  const jobsMap = createCollector();
+  const instMap = createCollector();
+
+  // 1. Static routes
+  for (const r of STATIC_ROUTES) {
+    main.addUrl(`${BASE_URL}${r.path}`, r.priority, r.changefreq);
+  }
+  jobsMap.addUrl(`${BASE_URL}/government-jobs`, '0.9', 'daily');
+  instMap.addUrl(`${BASE_URL}/institutes`, '0.8', 'daily');
+
+  // 2. Government Jobs (paginated across all pages)
+  try {
+    const jobs = await fetchAllPaginated('/government-jobs', 50);
+    console.log(`  → ${jobs.length} government jobs`);
+    for (const j of jobs) {
+      if (j.slug) {
+        const dt = j.updatedAt || j.publishedAt;
+        const lastmod = dt ? String(dt).split('T')[0] : null;
+        const url = `${BASE_URL}/government-jobs/${j.slug}`;
+        main.addUrl(url, '0.8', 'daily', lastmod);
+        jobsMap.addUrl(url, '0.8', 'daily', lastmod);
+      }
+    }
+  } catch (e) { console.warn('  ⚠ government-jobs:', e.message); }
+
+  // 3. Institutes (separate /i/:slug pages, paginated)
+  try {
+    const list = await fetchAllPaginated('/public/institutes', 100);
+    console.log(`  → ${list.length} institutes`);
+    for (const inst of list) {
+      if (inst.slug) {
+        const lastmod = inst.updatedAt ? String(inst.updatedAt).split('T')[0] : null;
+        const url = `${BASE_URL}/i/${inst.slug}`;
+        main.addUrl(url, '0.8', 'weekly', lastmod);
+        instMap.addUrl(url, '0.8', 'weekly', lastmod);
+      }
+    }
+  } catch (e) { console.warn('  ⚠ institutes:', e.message); }
+
+  // 4. Exam series
+  try {
+    const res = await fetchJson(`${API_URL}/exam-series`);
+    const series = res.data || [];
+    console.log(`  → ${series.length} exam series`);
+    for (const s of series) {
+      if (s.slug) {
+        main.addUrl(`${BASE_URL}/exam-series/${s.slug}`, '0.8', 'weekly', s.updatedAt ? String(s.updatedAt).split('T')[0] : null);
+      }
+    }
+  } catch (e) { console.warn('  ⚠ exam-series:', e.message); }
+
+  // 5. Video series
+  try {
+    const res = await fetchJson(`${API_URL}/video-series`);
+    const series = res.data || [];
+    console.log(`  → ${series.length} video series`);
+    for (const s of series) {
+      if (s.slug) {
+        main.addUrl(`${BASE_URL}/video-series/${s.slug}`, '0.7', 'weekly', s.updatedAt ? String(s.updatedAt).split('T')[0] : null);
+      }
+    }
+  } catch (e) { console.warn('  ⚠ video-series:', e.message); }
+
+  // 6. Courses (paginated)
+  try {
+    const courses = await fetchAllPaginated('/public/courses', 100);
+    console.log(`  → ${courses.length} public courses`);
+    for (const c of courses) {
+      if (c.slug) {
+        main.addUrl(`${BASE_URL}/c/${c.slug}`, '0.8', 'weekly', c.updatedAt ? String(c.updatedAt).split('T')[0] : null);
+      }
+    }
+  } catch (e) { console.warn('  ⚠ courses:', e.message); }
+
+  // 7. Olympiads
+  try {
+    const res = await fetchJson(`${API_URL}/olympiad/public/list`);
+    const olympiads = res.data || [];
+    console.log(`  → ${olympiads.length} public olympiads`);
+    for (const o of olympiads) {
+      if (o.slug || o.id) {
+        main.addUrl(`${BASE_URL}/olympiad/${o.slug || o.id}`, '0.8', 'daily', o.updatedAt ? String(o.updatedAt).split('T')[0] : null);
+      }
+    }
+  } catch (e) { console.warn('  ⚠ olympiads:', e.message); }
+
+  // 8. E-Books (paginated)
+  try {
+    const ebooks = await fetchAllPaginated('/ebooks/public', 100);
+    console.log(`  → ${ebooks.length} public ebooks`);
+    for (const eb of ebooks) {
+      if (eb.slug) {
+        main.addUrl(`${BASE_URL}/ebooks/${eb.slug}`, '0.7', 'weekly', eb.updatedAt ? String(eb.updatedAt).split('T')[0] : null);
+      }
+    }
+  } catch (e) { console.warn('  ⚠ ebooks:', e.message); }
+
+  // 9. Blog posts
+  try {
+    const res = await fetchJson(`${API_URL}/cms/blog`);
+    const posts = res.data || [];
+    console.log(`  → ${posts.length} blog posts`);
+    for (const p of posts) {
+      if (p.slug) {
+        main.addUrl(`${BASE_URL}/blog/${p.slug}`, '0.7', 'weekly', p.updatedAt ? String(p.updatedAt).split('T')[0] : null);
+      }
+    }
+  } catch (e) { console.warn('  ⚠ blog:', e.message); }
+
+  writeFileSync(join(PUBLIC_DIR, 'sitemap.xml'), buildUrlset(main.entries), 'utf8');
+  writeFileSync(join(PUBLIC_DIR, 'sitemap-jobs.xml'), buildUrlset(jobsMap.entries), 'utf8');
+  writeFileSync(join(PUBLIC_DIR, 'sitemap-institutes.xml'), buildUrlset(instMap.entries), 'utf8');
+
+  console.log(`✅ sitemap.xml (${main.entries.length} URLs), sitemap-jobs.xml (${jobsMap.entries.length} URLs), sitemap-institutes.xml (${instMap.entries.length} URLs) → ${PUBLIC_DIR}`);
 }
 
 generate().catch(err => {

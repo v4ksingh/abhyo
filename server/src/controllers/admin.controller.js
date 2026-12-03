@@ -1,6 +1,8 @@
 const { Op, fn, col, literal, where } = require('sequelize');
 const { sequelize } = require('../config/database');
 const { User, Institute, Test, Result, Payment, Question } = require('../models');
+const { makeUniqueInstituteSlug } = require('../utils/slug.util');
+const { scheduleSitemapRefresh } = require('../utils/sitemap.util');
 
 // ─── Dashboard ────────────────────────────────────────
 exports.getDashboard = async (req, res) => {
@@ -142,6 +144,7 @@ exports.approveInstitute = async (req, res) => {
 
     const updates = { 
       status: 'approved',
+      isLandingEnabled: true,
       subscriptionPlan: 'free',
       subscriptionStatus: 'active',
       subscriptionStartDate: new Date(),
@@ -151,7 +154,12 @@ exports.approveInstitute = async (req, res) => {
       maxBatches: freePlan?.maxBatches || 3
     };
 
+    if (!inst.slug && inst.name) {
+      updates.slug = await makeUniqueInstituteSlug(Institute, inst.name, inst.id);
+    }
+
     await inst.update(updates);
+    scheduleSitemapRefresh();
 
     // Notify owner
     if (inst.owner) {
@@ -403,13 +411,11 @@ exports.toggleInstituteLanding = async (req, res) => {
 
     // Auto-generate slug when enabling if none exists
     if (updates.isLandingEnabled && !inst.slug && inst.name) {
-      let slug = inst.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-      const existing = await Institute.findOne({ where: { slug } });
-      if (existing && existing.id !== inst.id) slug = `${slug}-${inst.id.slice(0, 4)}`;
-      updates.slug = slug;
+      updates.slug = await makeUniqueInstituteSlug(Institute, inst.name, inst.id);
     }
 
     await inst.update(updates);
+    scheduleSitemapRefresh();
     res.json({
       success: true,
       data: { isLandingEnabled: inst.isLandingEnabled, slug: inst.slug },
@@ -469,18 +475,12 @@ exports.updateInstituteLanding = async (req, res) => {
     faculty = safeParse(faculty, []);
     testimonials = safeParse(testimonials, []);
 
-    // Auto-generate slug from name if not provided
-    let finalSlug = slug;
+    // Auto-generate slug from name if not provided, and ensure uniqueness
+    let finalSlug = slug || inst.slug;
     if (!finalSlug && inst.name) {
-      finalSlug = inst.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    }
-
-    // Ensure slug uniqueness
-    if (finalSlug && finalSlug !== inst.slug) {
-      const existing = await Institute.findOne({ where: { slug: finalSlug } });
-      if (existing && existing.id !== inst.id) {
-        finalSlug = `${finalSlug}-${inst.id.slice(0, 4)}`;
-      }
+      finalSlug = await makeUniqueInstituteSlug(Institute, inst.name, inst.id);
+    } else if (finalSlug && finalSlug !== inst.slug) {
+      finalSlug = await makeUniqueInstituteSlug(Institute, finalSlug, inst.id);
     }
 
     await inst.update({
@@ -496,6 +496,7 @@ exports.updateInstituteLanding = async (req, res) => {
       ...(isLandingEnabled !== undefined && { isLandingEnabled: isLandingEnabled === 'true' || isLandingEnabled === true }),
       ...(isFeatured !== undefined && { isFeatured: isFeatured === 'true' || isFeatured === true }),
     });
+    scheduleSitemapRefresh();
 
     res.json({ success: true, data: inst });
   } catch (err) {

@@ -12,7 +12,11 @@ router.get('/institutes', async (req, res) => {
   try {
     const { search, city, state, page = 1, limit = 12 } = req.query;
     const offset = (page - 1) * limit;
-    const where = { status: 'approved' };
+    const where = {
+      status: 'approved',
+      isLandingEnabled: true,
+      slug: { [Op.ne]: null },
+    };
     if (search) {
       where[Op.or] = [
         { name: { [Op.like]: `%${search}%` } },

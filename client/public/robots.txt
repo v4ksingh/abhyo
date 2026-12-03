@@ -18,3 +18,5 @@ Disallow: /forgot-password
 Disallow: /reset-password
 
 Sitemap: https://abhyo.com/sitemap.xml
+Sitemap: https://abhyo.com/sitemap-jobs.xml
+Sitemap: https://abhyo.com/sitemap-institutes.xml

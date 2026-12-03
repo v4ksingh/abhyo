@@ -28,7 +28,6 @@ import InstituteLandingPage from './pages/InstituteLandingPage';
 import PublicCoursePage from './pages/PublicCoursePage';
 import Courses from './pages/Courses';
 import CategoriesPage from './pages/CategoriesPage';
-import UpcomingExams from './pages/UpcomingExams';
 import ExamDetail from './pages/ExamDetail';
 import EBookStore from './pages/EBookStore';
 import EBookDetail from './pages/EBookDetail';
@@ -271,7 +270,6 @@ function App() {
           <Route path="/terms" element={<Terms />} />
           <Route path="/refund-policy" element={<RefundPolicy />} />
           <Route path="/refund" element={<RefundPolicy />} />
-          <Route path="/upcoming-exams" element={<UpcomingExams />} />
           <Route path="/upcoming-exams/:slug" element={<ExamDetail />} />
           <Route path="/government-jobs" element={<GovernmentJobsListPage />} />
           <Route path="/government-jobs/:slug" element={<GovernmentJobDetailPage />} />

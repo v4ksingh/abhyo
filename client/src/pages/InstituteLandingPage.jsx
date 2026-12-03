@@ -8,6 +8,7 @@ import {
 import toast from 'react-hot-toast';
 import api from '../lib/api';
 import { getImageUrl } from '../lib/imageUrl';
+import usePageMeta from '../hooks/usePageMeta';
 
 const SOCIAL = {
   facebook:  { label: 'f',  color: '#1877F2' },
@@ -52,6 +53,17 @@ export default function InstituteLandingPage() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [lightbox, setLightbox] = useState(null);
+
+  usePageMeta({
+    title: data?.institute
+      ? `${data.institute.name}${data.institute.city ? ` (${data.institute.city})` : ''} – Courses, Faculty & Reviews | Abhyo`
+      : 'Coaching Institute Profile | Abhyo',
+    description:
+      data?.institute?.tagline ||
+      data?.institute?.landingBio?.slice(0, 155) ||
+      (data?.institute ? `Explore courses, faculty, achievements, and mock tests for ${data.institute.name} on Abhyo.` : ''),
+    canonical: `/i/${slug}`,
+  });
 
   useEffect(() => {
     const load = async () => {

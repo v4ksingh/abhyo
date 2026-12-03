@@ -2,6 +2,8 @@ const { Op, fn, col, literal } = require('sequelize');
 const { sequelize } = require('../config/database');
 const { User, Institute, Batch, Test, Result, Notification, BatchTest, BatchStudent } = require('../models');
 const crypto = require('crypto');
+const { makeUniqueInstituteSlug } = require('../utils/slug.util');
+const { scheduleSitemapRefresh } = require('../utils/sitemap.util');
 
 // ─── Dashboard ────────────────────────────────────────
 exports.getDashboard = async (req, res) => {
@@ -476,15 +478,11 @@ exports.updateProfile = async (req, res) => {
       }
     }
 
-    let finalSlug = slug;
-    if (!finalSlug && name) {
-      finalSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    }
-    if (finalSlug && finalSlug !== institute.slug) {
-      const existing = await Institute.findOne({ where: { slug: finalSlug } });
-      if (existing && existing.id !== institute.id) {
-        finalSlug = `${finalSlug}-${institute.id.slice(0, 4)}`;
-      }
+    let finalSlug = slug || institute.slug;
+    if (!finalSlug && (name || institute.name)) {
+      finalSlug = await makeUniqueInstituteSlug(Institute, name || institute.name, institute.id);
+    } else if (finalSlug && finalSlug !== institute.slug) {
+      finalSlug = await makeUniqueInstituteSlug(Institute, finalSlug, institute.id);
     }
     
     const updates = { 
@@ -504,6 +502,7 @@ exports.updateProfile = async (req, res) => {
     }
 
     await institute.update(updates);
+    scheduleSitemapRefresh();
     res.json({ success: true, data: institute });
   } catch (err) {
     res.status(500).json({ error: err.message });

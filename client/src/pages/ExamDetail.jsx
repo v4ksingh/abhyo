@@ -84,13 +84,26 @@ export default function ExamDetail() {
 
   useEffect(() => {
     setLoading(true);
-    fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:5000/api'}/exam-series/${slug}`)
+    const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+    fetch(`${API_URL}/exam-series/${slug}`)
       .then(r => r.json())
-      .then(res => {
+      .then(async res => {
         const s = res.data;
         if (!s) {
           const staticExam = EXAMS.find(e => e.slug === slug);
-          setExam(staticExam || null);
+          if (staticExam) {
+            setExam(staticExam);
+            return;
+          }
+          // Fallback: check if slug belongs to a live Government Job
+          try {
+            const jobRes = await fetch(`${API_URL}/government-jobs/${slug}`).then(jr => jr.json());
+            if (jobRes?.success && jobRes.data?.slug) {
+              navigate(`/government-jobs/${jobRes.data.slug}`, { replace: true });
+              return;
+            }
+          } catch {}
+          setExam(null);
           return;
         }
 
@@ -231,7 +244,7 @@ export default function ExamDetail() {
       <div className="min-h-screen flex flex-col items-center justify-center gap-4" style={{ fontFamily: "'Inter', system-ui, sans-serif" }}>
         <p className="text-6xl">🔍</p>
         <h1 className="text-2xl font-bold text-slate-700">Exam not found</h1>
-        <Link to="/upcoming-exams" className="text-indigo-600 font-semibold hover:underline">← Back to All Exams</Link>
+        <Link to="/government-jobs" className="text-indigo-600 font-semibold hover:underline">← Back to Govt Jobs</Link>
       </div>
     );
   }
@@ -263,7 +276,7 @@ export default function ExamDetail() {
           <div className="flex flex-wrap items-center gap-1.5 text-indigo-300/80 text-xs font-light mb-6">
             <Link to="/" className="hover:text-white transition-colors">Home</Link>
             <ChevronRight size={11} className="opacity-70" />
-            <Link to="/upcoming-exams" className="hover:text-white transition-colors">Upcoming Exams</Link>
+            <Link to="/government-jobs" className="hover:text-white transition-colors">Govt Jobs</Link>
             <ChevronRight size={11} className="opacity-70" />
             <span className="text-white/95 truncate max-w-[180px] sm:max-w-none">{exam.name}</span>
           </div>

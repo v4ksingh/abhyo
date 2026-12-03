@@ -1,6 +1,7 @@
 const { GovernmentJob, User } = require('../models');
 const { Op } = require('sequelize');
 const { generateJobThumbnail } = require('../services/jobThumbnail.service');
+const { scheduleSitemapRefresh } = require('../utils/sitemap.util');
 
 // ── Slug Helper ─────────────────────────────────────────────────────────────
 const toSlug = (str) => {
@@ -614,6 +615,8 @@ exports.adminCreateJob = async (req, res) => {
       verificationStatus: 'verified',
     });
 
+    if (job.status === 'published') scheduleSitemapRefresh();
+
     res.status(201).json({
       success: true,
       message: 'Government job created successfully',
@@ -656,6 +659,8 @@ exports.adminUpdateJob = async (req, res) => {
     }
 
     await job.update(updates);
+
+    if (job.status === 'published') scheduleSitemapRefresh();
 
     res.json({
       success: true,
@@ -776,6 +781,8 @@ exports.adminPublishJob = async (req, res) => {
       reviewRequired: false,
     });
 
+    scheduleSitemapRefresh();
+
     res.json({
       success: true,
       message: 'Government job published to Abhyo.com',
@@ -801,6 +808,8 @@ exports.adminUnpublishJob = async (req, res) => {
     await job.update({
       status: 'unpublished',
     });
+
+    scheduleSitemapRefresh();
 
     res.json({
       success: true,
@@ -848,7 +857,10 @@ exports.adminDeleteJob = async (req, res) => {
       return res.status(404).json({ success: false, error: 'Government job not found' });
     }
 
+    const wasPublished = job.status === 'published';
     await job.destroy();
+
+    if (wasPublished) scheduleSitemapRefresh();
 
     res.json({
       success: true,
@@ -917,7 +929,7 @@ exports.publicGetJobs = async (req, res) => {
     const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 10));
     const offset = (page - 1) * limit;
 
-    const { category, search, deadlineFilter, featured, jobLevel, state } = req.query;
+    const { category, search, deadlineFilter, featured, jobLevel, state, sortBy } = req.query;
 
     // RULE: Only published jobs can EVER appear publicly!
     const where = { status: 'published' };
@@ -938,39 +950,120 @@ exports.publicGetJobs = async (req, res) => {
       where.isFeatured = true;
     }
 
+    const andConditions = [];
+    const todayStr = new Date().toISOString().split('T')[0];
+    const nextWeekStr = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+
     if (search && search.trim()) {
       const q = `%${search.trim()}%`;
-      where[Op.or] = [
-        { title: { [Op.like]: q } },
-        { shortName: { [Op.like]: q } },
-        { organization: { [Op.like]: q } },
+      andConditions.push({
+        [Op.or]: [
+          { title: { [Op.like]: q } },
+          { shortName: { [Op.like]: q } },
+          { organization: { [Op.like]: q } },
+        ],
+      });
+    }
+
+    if (deadlineFilter === 'closing_soon' || deadlineFilter === 'closing') {
+      andConditions.push({
+        applicationLastDate: {
+          [Op.gte]: todayStr,
+          [Op.lte]: nextWeekStr,
+        },
+        [Op.or]: [
+          { applicationStartDate: { [Op.is]: null } },
+          { applicationStartDate: { [Op.lte]: todayStr } },
+        ],
+      });
+    } else if (deadlineFilter === 'upcoming') {
+      andConditions.push({
+        applicationStartDate: { [Op.gt]: todayStr },
+      });
+    } else if (deadlineFilter === 'open') {
+      andConditions.push({
+        [Op.or]: [
+          { applicationStartDate: { [Op.is]: null } },
+          { applicationStartDate: { [Op.lte]: todayStr } },
+        ],
+      });
+      andConditions.push({
+        [Op.or]: [
+          { applicationLastDate: { [Op.is]: null } },
+          { applicationLastDate: { [Op.gt]: nextWeekStr } },
+        ],
+      });
+    }
+
+    if (andConditions.length > 0) {
+      where[Op.and] = andConditions;
+    }
+
+    let order = [
+      ['isFeatured', 'DESC'],
+      ['publishedAt', 'DESC'],
+      ['createdAt', 'DESC'],
+    ];
+    if (sortBy === 'vacancies') {
+      order = [
+        ['totalVacancies', 'DESC'],
+        ['publishedAt', 'DESC'],
+      ];
+    } else if (sortBy === 'deadline') {
+      order = [
+        [GovernmentJob.sequelize.literal('CASE WHEN `applicationLastDate` IS NULL THEN 1 ELSE 0 END'), 'ASC'],
+        ['applicationLastDate', 'ASC'],
       ];
     }
 
-    const todayStr = new Date().toISOString().split('T')[0];
-    if (deadlineFilter === 'closing_soon') {
-      const nextWeek = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      where.applicationLastDate = {
-        [Op.gte]: todayStr,
-        [Op.lte]: nextWeek,
-      };
-    } else if (deadlineFilter === 'open') {
-      where.applicationLastDate = { [Op.gte]: todayStr };
-    }
+    const [{ count, rows }, allPublishedMeta] = await Promise.all([
+      GovernmentJob.findAndCountAll({
+        where,
+        limit,
+        offset,
+        order,
+        attributes: {
+          exclude: ['dataWarnings', 'validationErrors', 'validationWarnings', 'adminNotes', 'rejectionReason'],
+        },
+      }),
+      GovernmentJob.findAll({
+        where: { status: 'published' },
+        attributes: ['applicationStartDate', 'applicationLastDate', 'totalVacancies'],
+      }),
+    ]);
 
-    const { count, rows } = await GovernmentJob.findAndCountAll({
-      where,
-      limit,
-      offset,
-      order: [
-        ['isFeatured', 'DESC'],
-        ['publishedAt', 'DESC'],
-        ['createdAt', 'DESC'],
-      ],
-      attributes: {
-        exclude: ['dataWarnings', 'validationErrors', 'validationWarnings', 'adminNotes', 'rejectionReason'],
-      },
-    });
+    const toDateStr = (val) => {
+      if (!val) return null;
+      if (val instanceof Date) return val.toISOString().slice(0, 10);
+      const s = String(val).trim();
+      if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+      const parsed = new Date(s);
+      return isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
+    };
+
+    const stats = {
+      total: allPublishedMeta.length,
+      open: 0,
+      closing: 0,
+      upcoming: 0,
+      closed: 0,
+      totalVacancies: 0,
+    };
+
+    for (const j of allPublishedMeta) {
+      stats.totalVacancies += parseInt(j.totalVacancies, 10) || 0;
+      const start = toDateStr(j.applicationStartDate);
+      const last = toDateStr(j.applicationLastDate);
+      if (start && start > todayStr) {
+        stats.upcoming++;
+      } else if (last) {
+        if (last < todayStr) stats.closed++;
+        else if (last <= nextWeekStr) stats.closing++;
+        else stats.open++;
+      } else {
+        stats.open++;
+      }
+    }
 
     const sanitizedRows = rows.map(sanitizePublicJob);
 
@@ -979,6 +1072,7 @@ exports.publicGetJobs = async (req, res) => {
     res.json({
       success: true,
       data: sanitizedRows,
+      stats,
       total: count,
       page,
       limit,
