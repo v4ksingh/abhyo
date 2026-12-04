@@ -1,5 +1,5 @@
 const EBook = require('../models/EBook.model');
-const { Payment, User, Institute } = require('../models');
+const { Payment, User, Institute, Category } = require('../models');
 const { Op } = require('sequelize');
 const path = require('path');
 const fs = require('fs');
@@ -74,6 +74,36 @@ const parseTags = (tags) => {
   return String(tags).split(',').map(t => t.trim()).filter(Boolean);
 };
 
+// Resolve category filter to include child subCategories when filtering by a parent category
+const resolveCategoryFilter = async (categoryName) => {
+  if (!categoryName || !String(categoryName).trim()) return null;
+  const target = String(categoryName).trim();
+  const targetLower = target.toLowerCase();
+  try {
+    const parents = await Category.findAll({
+      where: { parentId: null },
+      attributes: ['id', 'name'],
+      include: [{ model: Category, as: 'subCategories', attributes: ['id', 'name'], required: false }],
+    });
+    const matchedParent = parents.find((c) => c.name?.trim().toLowerCase() === targetLower);
+    if (matchedParent) {
+      const names = [
+        matchedParent.name,
+        ...(matchedParent.subCategories || []).map((s) => s.name).filter(Boolean),
+      ];
+      const uniqueNames = [...new Set(names)];
+      return uniqueNames.length > 1 ? { [Op.in]: uniqueNames } : matchedParent.name;
+    }
+    for (const parent of parents) {
+      const matchedSub = (parent.subCategories || []).find(
+        (s) => s.name?.trim().toLowerCase() === targetLower
+      );
+      if (matchedSub) return matchedSub.name;
+    }
+  } catch {}
+  return target;
+};
+
 // ─────────────────────────────────────────────────────────────────
 // ADMIN — CRUD
 // ─────────────────────────────────────────────────────────────────
@@ -84,7 +114,10 @@ exports.listAdmin = async (req, res) => {
     const offset = (parseInt(page) - 1) * parseInt(limit);
     const where = {};
     if (search) where.title = { [Op.like]: `%${search}%` };
-    if (category) where.category = category;
+    if (category) {
+      const catFilterVal = await resolveCategoryFilter(category);
+      if (catFilterVal) where.category = catFilterVal;
+    }
 
     const { count, rows } = await EBook.findAndCountAll({
       where,
@@ -229,21 +262,65 @@ exports.getOne = async (req, res) => {
 
 exports.listPublic = async (req, res) => {
   try {
-    const { search, category, page = 1, limit = 12 } = req.query;
-    const offset = (parseInt(page) - 1) * parseInt(limit);
+    const { search, category, accessType, sort = 'featured', page = 1, limit = 12 } = req.query;
+    const parsedPage = Math.max(1, parseInt(page, 10) || 1);
+    const parsedLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 12));
+    const offset = (parsedPage - 1) * parsedLimit;
+
     const where = { isActive: true };
-    if (search) where.title = { [Op.like]: `%${search}%` };
-    if (category) where.category = category;
+    const andConditions = [];
+
+    if (search && search.trim()) {
+      const q = `%${search.trim()}%`;
+      andConditions.push({
+        [Op.or]: [
+          { title: { [Op.like]: q } },
+          { author: { [Op.like]: q } },
+          { category: { [Op.like]: q } },
+        ],
+      });
+    }
+
+    if (category) {
+      const catFilterVal = await resolveCategoryFilter(category);
+      if (catFilterVal) where.category = catFilterVal;
+    }
+
+    if (accessType === 'free') {
+      andConditions.push({ [Op.or]: [{ isFree: true }, { accessType: 'free' }] });
+    } else if (accessType === 'plan') {
+      where.accessType = 'plan';
+    } else if (accessType === 'paid') {
+      where.isFree = false;
+      where.accessType = 'paid';
+    }
+
+    if (andConditions.length > 0) {
+      where[Op.and] = andConditions;
+    }
+
+    let order = [['isFeatured', 'DESC'], ['createdAt', 'DESC']];
+    if (sort === 'newest') order = [['createdAt', 'DESC']];
+    else if (sort === 'popular') order = [['totalDownloads', 'DESC'], ['totalViews', 'DESC'], ['createdAt', 'DESC']];
+    else if (sort === 'price_asc') order = [['isFree', 'DESC'], ['price', 'ASC'], ['createdAt', 'DESC']];
+    else if (sort === 'price_desc') order = [['price', 'DESC'], ['createdAt', 'DESC']];
 
     const { count, rows } = await EBook.findAndCountAll({
       where,
       attributes: { exclude: ['fileUrl'] }, // hide download URL
-      order: [['isFeatured', 'DESC'], ['createdAt', 'DESC']],
-      limit: parseInt(limit),
+      order,
+      limit: parsedLimit,
       offset,
     });
 
-    res.json({ success: true, data: rows, total: count });
+    res.json({
+      success: true,
+      data: rows,
+      total: count,
+      page: parsedPage,
+      limit: parsedLimit,
+      totalPages: Math.ceil(count / parsedLimit) || 1,
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

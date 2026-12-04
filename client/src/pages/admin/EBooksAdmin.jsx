@@ -1,19 +1,15 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
+import { Link } from "react-router-dom";
 import {
   BookOpen, Plus, Edit2, Trash2, Search, Upload, X, Eye,
   Download, Star, DollarSign, FileText,
-  CheckCircle, Globe, Zap, ShoppingBag, RefreshCw
+  CheckCircle, Globe, Zap, ShoppingBag, RefreshCw, Layers
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import api from "../../lib/api";
 import { getImageUrl } from "../../lib/imageUrl";
 
-const CATEGORIES = [
-  "General","Mathematics","Science","English","History","Geography",
-  "Current Affairs","Aptitude","Reasoning","Computer","GK","Economics",
-  "Polity","SSC","UPSC","Banking","Railway","Defence","Teaching","Other"
-];
 const LANGUAGES = ["English","Hindi","Bengali","Tamil","Telugu","Marathi","Kannada","Gujarati","Other"];
 const ACCESS_OPTIONS = [
   { value:"free", label:"Free for All",      icon:Globe,       color:"text-green-600" },
@@ -21,7 +17,7 @@ const ACCESS_OPTIONS = [
   { value:"plan", label:"Subscribers Only",  icon:Zap,         color:"text-purple-600"},
 ];
 const defaultForm = {
-  title:"", author:"", description:"", category:"General",
+  title:"", author:"", description:"", category:"",
   language:"English", tags:"", totalPages:"",
   isFree:false, price:"", mrp:"", accessType:"paid",
   isActive:true, isFeatured:false,
@@ -29,6 +25,7 @@ const defaultForm = {
 
 /* ── Modal (React Portal) ── */
 function EBookModal({ show, onClose, editingId, form, setForm,
+  categoryOptions,
   coverPreview, setCoverPreview, pdfName, setPdfName,
   coverRef, pdfRef, onSubmit, submitting }) {
 
@@ -110,10 +107,24 @@ function EBookModal({ show, onClose, editingId, form, setForm,
           {/* Category / Language / Pages */}
           <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10 }}>
             <div>
-              <label className="label">Category</label>
-              <select className="input-field" value={form.category}
+              <div style={{ display:"flex",alignItems:"center",justifyContent:"space-between" }}>
+                <label className="label">Category *</label>
+                <Link to="/admin/categories" onClick={onClose}
+                  style={{ fontSize:11,fontWeight:600,color:"#4f46e5",textDecoration:"none",marginBottom:4 }}>
+                  Manage
+                </Link>
+              </div>
+              <select required className="input-field" value={form.category}
                 onChange={e => setForm({...form,category:e.target.value})}>
-                {CATEGORIES.map(c => <option key={c}>{c}</option>)}
+                {categoryOptions.length === 0 && !form.category && (
+                  <option value="">Select Category</option>
+                )}
+                {form.category && !categoryOptions.some(opt => opt.value === form.category) && (
+                  <option value={form.category}>{form.category} (Legacy)</option>
+                )}
+                {categoryOptions.map(opt => (
+                  <option key={opt.key} value={opt.value}>{opt.label}</option>
+                ))}
               </select>
             </div>
             <div>
@@ -343,6 +354,7 @@ function EBookCard({ book, onEdit, onDelete, onToggle }) {
 /* ── Main Page ── */
 export default function EBooksAdmin() {
   const [books, setBooks]               = useState([]);
+  const [dbCategories, setDbCategories] = useState([]);
   const [stats, setStats]               = useState(null);
   const [loading, setLoading]           = useState(true);
   const [showModal, setShowModal]       = useState(false);
@@ -355,6 +367,54 @@ export default function EBooksAdmin() {
   const [pdfName, setPdfName]           = useState("");
   const coverRef = useRef();
   const pdfRef   = useRef();
+
+  const fetchCategories = useCallback(async () => {
+    try {
+      const res = await api.get("/categories");
+      setDbCategories(res.data?.data || []);
+    } catch {
+      toast.error("Failed to load categories from Admin");
+    }
+  }, []);
+
+  // Hierarchical active categories from Admin (/admin/categories) for modal selection
+  const modalCategoryOptions = useMemo(() => {
+    const opts = [];
+    dbCategories
+      .filter((c) => c.isActive !== false)
+      .forEach((cat) => {
+        opts.push({ key: cat.id || cat.name, value: cat.name, label: cat.name });
+        if (Array.isArray(cat.subCategories)) {
+          cat.subCategories
+            .filter((sub) => sub.isActive !== false)
+            .forEach((sub) => {
+              opts.push({
+                key: sub.id || `${cat.name}-${sub.name}`,
+                value: sub.name,
+                label: `↳ ${sub.name} (${cat.name})`,
+              });
+            });
+        }
+      });
+    return opts;
+  }, [dbCategories]);
+
+  // All category names for filter bar (Admin categories + subcategories + existing book categories)
+  const filterCategoryOptions = useMemo(() => {
+    const names = new Set();
+    dbCategories.forEach((cat) => {
+      if (cat.name) names.add(cat.name.trim());
+      if (Array.isArray(cat.subCategories)) {
+        cat.subCategories.forEach((sub) => {
+          if (sub.name) names.add(sub.name.trim());
+        });
+      }
+    });
+    books.forEach((b) => {
+      if (b.category) names.add(b.category.trim());
+    });
+    return Array.from(names).filter(Boolean).sort((a, b) => a.localeCompare(b));
+  }, [dbCategories, books]);
 
   const fetchBooks = async () => {
     setLoading(true);
@@ -372,16 +432,22 @@ export default function EBooksAdmin() {
     try { const res = await api.get("/ebooks/admin/stats"); setStats(res.data?.data); } catch {}
   };
 
-  useEffect(() => { fetchBooks(); fetchStats(); }, []);
+  useEffect(() => { fetchBooks(); fetchStats(); fetchCategories(); }, [fetchCategories]);
   useEffect(() => { const t = setTimeout(fetchBooks, 400); return () => clearTimeout(t); }, [search, catFilter]);
 
+  useEffect(() => {
+    if (showModal && !editingId && !form.category && modalCategoryOptions.length > 0) {
+      setForm((prev) => ({ ...prev, category: modalCategoryOptions[0].value }));
+    }
+  }, [showModal, editingId, form.category, modalCategoryOptions]);
+
   const openCreate = () => {
-    setEditingId(null); setForm(defaultForm);
+    setEditingId(null);
+    setForm({ ...defaultForm, category: modalCategoryOptions[0]?.value || "" });
     setCoverPreview(null); setPdfName(""); setShowModal(true);
   };
 
   const openEdit = (book) => {
-    console.log("EDIT CLICKED:", book.title, book.id);
     const parsedTags = (() => {
       try {
         const t = book.tags;
@@ -393,7 +459,7 @@ export default function EBooksAdmin() {
     setEditingId(book.id);
     setForm({
       title:book.title, author:book.author||"", description:book.description||"",
-      category:book.category||"General", language:book.language||"English",
+      category:book.category || modalCategoryOptions[0]?.value || "", language:book.language||"English",
       tags: parsedTags.join(", "), totalPages:book.totalPages||"",
       isFree:book.isFree, price:book.price||"", mrp:book.mrp||"",
       accessType:book.accessType||"paid", isActive:book.isActive, isFeatured:book.isFeatured,
@@ -456,9 +522,17 @@ export default function EBooksAdmin() {
             <p className="text-sm text-slate-500">Upload, manage &amp; sell digital books</p>
           </div>
         </div>
-        <button onClick={openCreate} className="btn-primary flex items-center gap-2 !px-5 !py-2.5">
-          <Plus size={18} /> Publish New eBook
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            to="/admin/categories"
+            className="btn-secondary inline-flex items-center gap-2 !px-4 !py-2.5 text-sm"
+          >
+            <Layers size={16} /> Manage Categories
+          </Link>
+          <button onClick={openCreate} className="btn-primary flex items-center gap-2 !px-5 !py-2.5">
+            <Plus size={18} /> Publish New eBook
+          </button>
+        </div>
       </div>
 
       {stats && (
@@ -488,11 +562,11 @@ export default function EBooksAdmin() {
           <input type="text" value={search} onChange={e => setSearch(e.target.value)}
             placeholder="Search eBooks by title..." className="input-field !pl-10 w-full" />
         </div>
-        <select value={catFilter} onChange={e => setCatFilter(e.target.value)} className="input-field sm:w-48">
-          <option value="">All Categories</option>
-          {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+        <select value={catFilter} onChange={e => setCatFilter(e.target.value)} className="input-field sm:w-52">
+          <option value="">All Categories ({filterCategoryOptions.length})</option>
+          {filterCategoryOptions.map(c => <option key={c} value={c}>{c}</option>)}
         </select>
-        <button onClick={() => { fetchBooks(); fetchStats(); }} className="btn-secondary flex items-center gap-1">
+        <button onClick={() => { fetchBooks(); fetchStats(); fetchCategories(); }} className="btn-secondary flex items-center gap-1">
           <RefreshCw size={14} /> Refresh
         </button>
       </div>
@@ -522,6 +596,7 @@ export default function EBooksAdmin() {
       <EBookModal
         show={showModal} onClose={closeModal}
         editingId={editingId} form={form} setForm={setForm}
+        categoryOptions={modalCategoryOptions}
         coverPreview={coverPreview} setCoverPreview={setCoverPreview}
         pdfName={pdfName} setPdfName={setPdfName}
         coverRef={coverRef} pdfRef={pdfRef}
