@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import api from '../../lib/api';
 import useAuthStore from '../../store/authStore';
+import FormattedDescription, { getPlainDescriptionSummary } from '../../components/shared/FormattedDescription';
 
 // ── Error Boundary ─────────────────────────────────────
 class LobbyErrorBoundary extends Component {
@@ -242,7 +243,11 @@ function TestLobbyInner() {
             </div>
             <h1 style={{ fontSize:17, fontWeight:800, margin:'0 0 4px', lineHeight:1.3, position:'relative' }}>{test.title}</h1>
             {test.type==='pyp' && <div style={{ fontSize:12, opacity:0.8, marginBottom:6 }}>{test.examName && `📋 ${test.examName}`}{test.year && ` · ${test.year}`}{test.shift && ` · ${test.shift}`}</div>}
-            {test.description && <p style={{ fontSize:12, opacity:0.75, margin:'4px 0 12px', lineHeight:1.5, position:'relative' }}>{test.description}</p>}
+            {test.description && (
+              <p style={{ fontSize:12.5, opacity:0.9, margin:'6px 0 14px', lineHeight:1.55, position:'relative', color:'rgba(255,255,255,0.92)' }}>
+                {getPlainDescriptionSummary(test.description, 190)}
+              </p>
+            )}
 
             {/* Stats row */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 relative">
@@ -311,6 +316,14 @@ function TestLobbyInner() {
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {/* About Test & Syllabus (formatted cleanly from Markdown/HTML) */}
+              {test.description && (
+                <div style={card}>
+                  <p style={label}>About This Test &amp; Syllabus</p>
+                  <FormattedDescription content={test.description} />
                 </div>
               )}
             </div>
