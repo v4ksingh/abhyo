@@ -142,7 +142,11 @@ function QuestionPickerModal({ test, onClose, onSaved, categories }) {
       if (difficulty) params.difficulty = difficulty;
       if (categoryId) params.categoryId = categoryId;
       const res = await api.get('/questions', { params });
-      const ids = res.data?.ids || [];
+      if (!Array.isArray(res.data?.ids)) {
+        toast.error('Server backend needs update & Node.js restart in cPanel.');
+        return;
+      }
+      const ids = res.data.ids;
       setSelected(prev => {
         const next = new Set(prev);
         ids.forEach(id => next.add(id));

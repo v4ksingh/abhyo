@@ -665,7 +665,11 @@ export default function QuestionBank() {
       if (filters.difficulty) params.difficulty = filters.difficulty;
       if (filters.questionType) params.questionType = filters.questionType;
       const res = await api.get('/questions', { params });
-      const ids = res.data?.ids || [];
+      if (!Array.isArray(res.data?.ids)) {
+        toast.error('Server backend needs update & Node.js restart in cPanel.');
+        return;
+      }
+      const ids = res.data.ids;
       setSelectedIds(new Set(ids));
       toast.success(`Selected ${ids.length} matching question${ids.length !== 1 ? 's' : ''}`);
     } catch {
