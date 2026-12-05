@@ -4,5 +4,6 @@ deployment:
     - export DEPLOYPATH=/home/abhyocom/public_html
     - /bin/cp -R client/dist/* $DEPLOYPATH/
     - /bin/cp -f client/dist/.htaccess $DEPLOYPATH/
+    - /bin/mkdir -p /home/abhyocom/repositories/abhyo/server/tmp
     - /bin/touch /home/abhyocom/repositories/abhyo/server/tmp/restart.txt 2>/dev/null || true
-    - /bin/touch /home/abhyocom/server/tmp/restart.txt 2>/dev/null || true
+    - "if [ -f /home/abhyocom/server/package.json ]; then /bin/mkdir -p /home/abhyocom/server/src /home/abhyocom/server/tmp && /bin/cp -Rf server/src/* /home/abhyocom/server/src/ && /bin/cp -f server/app.js server/package.json /home/abhyocom/server/ && /bin/touch /home/abhyocom/server/tmp/restart.txt; fi"

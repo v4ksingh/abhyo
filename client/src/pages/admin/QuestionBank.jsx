@@ -680,7 +680,7 @@ export default function QuestionBank() {
     const setLabel = targetSetName !== undefined ? targetSetName : bulkSetValue;
     setBulkSaving(true);
     try {
-      const res = await api.put('/questions/bulk-set', {
+      const res = await api.post('/questions/bulk-set', {
         questionIds: [...selectedIds],
         questionSet: setLabel?.trim() || null,
       });
@@ -695,7 +695,13 @@ export default function QuestionBank() {
       fetchQ();
       fetchSets();
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to update question set');
+      const status = err.response?.status;
+      const msg = err.response?.data?.error;
+      if (status === 404 || msg === 'Question not found') {
+        toast.error('Server backend needs update & Node.js restart in cPanel.');
+      } else {
+        toast.error(msg || 'Failed to update question set');
+      }
     } finally {
       setBulkSaving(false);
     }
