@@ -49,14 +49,58 @@ const connectDB = async () => {
     await sequelize.authenticate();
     console.log('✅ MySQL connected successfully');
 
-    // Tables already exist in MySQL — skip sync to avoid
-    // MySQL's 64-key-per-table constraint error on alter/index ops.
-    // To add new tables: run the manual migration script (npm run migrate).
+    // 3. Ensure recently added columns exist in existing tables (since alter sync is disabled)
+    await ensureSchemaColumns();
+
     console.log('✅ Database synchronized');
   } catch (err) {
     console.error('❌ MySQL connection error:', err.message);
     process.exit(1);
   }
+};
+
+const ensureColumn = async (table, column, definition) => {
+  try {
+    const [cols] = await sequelize.query(`SHOW COLUMNS FROM \`${table}\` LIKE '${column}'`);
+    if (cols.length === 0) {
+      await sequelize.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definition}`);
+      console.log(`✅ Added missing column ${table}.${column}`);
+      return true;
+    }
+  } catch (err) {
+    console.warn(`ℹ️ Schema check skipped for ${table}.${column}:`, err.message);
+  }
+  return false;
+};
+
+const ensureSchemaColumns = async () => {
+  // ExamSeries.linkedExams
+  try {
+    const [cols] = await sequelize.query("SHOW COLUMNS FROM `exam_series` LIKE 'linkedExams'");
+    if (cols.length === 0) {
+      try {
+        await sequelize.query("ALTER TABLE `exam_series` ADD COLUMN `linkedExams` JSON NULL");
+      } catch {
+        await sequelize.query("ALTER TABLE `exam_series` ADD COLUMN `linkedExams` TEXT NULL");
+      }
+      console.log('✅ Added missing column exam_series.linkedExams');
+    }
+  } catch (err) {
+    console.warn('ℹ️ Schema check skipped for exam_series.linkedExams:', err.message);
+  }
+
+  // GovernmentJob.jobLevel & GovernmentJob.state
+  const addedJobLevel = await ensureColumn('government_jobs', 'jobLevel', "VARCHAR(50) NOT NULL DEFAULT 'Central'");
+  await ensureColumn('government_jobs', 'state', 'VARCHAR(100) NULL');
+  if (addedJobLevel) {
+    try {
+      await sequelize.query("UPDATE `government_jobs` SET `jobLevel` = 'State', `state` = 'Bihar' WHERE `category` = 'State PSC' AND (`title` LIKE '%Bihar%' OR `organization` LIKE '%Bihar%' OR `title` LIKE '%BPSC%')");
+      await sequelize.query("UPDATE `government_jobs` SET `jobLevel` = 'State' WHERE `category` = 'State PSC' AND `jobLevel` = 'Central'");
+    } catch {}
+  }
+
+  // Question.questionSet
+  await ensureColumn('questions', 'questionSet', 'VARCHAR(100) NULL AFTER `topic`');
 };
 
 module.exports = { sequelize, connectDB };
