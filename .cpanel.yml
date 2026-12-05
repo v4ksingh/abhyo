@@ -6,5 +6,6 @@ deployment:
     - /bin/cp -f client/dist/.htaccess $DEPLOYPATH/
     - /bin/mkdir -p $DEPLOYPATH/server/src $DEPLOYPATH/server/tmp
     - /bin/cp -Rf server/src/* $DEPLOYPATH/server/src/
-    - /bin/cp -f server/app.js server/package.json $DEPLOYPATH/server/
+    - test -f $DEPLOYPATH/server/app.js || /bin/cp -f server/app.js $DEPLOYPATH/server/
+    - test -f $DEPLOYPATH/server/package.json || /bin/cp -f server/package.json $DEPLOYPATH/server/
     - /bin/touch $DEPLOYPATH/server/tmp/restart.txt

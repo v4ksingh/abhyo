@@ -1,6 +1,5 @@
 const fs = require('fs');
 const path = require('path');
-const playwright = require('playwright');
 
 /**
  * Escapes unsafe HTML characters to prevent XSS / broken layout.
@@ -283,6 +282,13 @@ function renderThumbnailHtml(job) {
  * Launches a Playwright browser instance with appropriate fallbacks
  */
 async function launchBrowser() {
+  let playwright;
+  try {
+    playwright = require('playwright');
+  } catch (err) {
+    throw new Error('Playwright is not installed on this server environment.');
+  }
+
   // Try launching Chrome channel first (fastest and pre-installed on host)
   try {
     return await playwright.chromium.launch({

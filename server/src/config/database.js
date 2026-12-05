@@ -1,4 +1,6 @@
+const path = require('path');
 const { Sequelize } = require('sequelize');
+require('dotenv').config({ path: path.resolve(__dirname, '../../.env') });
 require('dotenv').config();
 
 const sequelize = new Sequelize(
@@ -29,15 +31,19 @@ const mysql = require('mysql2/promise');
 
 const connectDB = async () => {
   try {
-    // 1. Create database if it doesn't exist using mysql2
-    const connection = await mysql.createConnection({
-      host: process.env.DB_HOST || 'localhost',
-      port: parseInt(process.env.DB_PORT) || 3306,
-      user: process.env.DB_USER || 'root',
-      password: process.env.DB_PASS || '',
-    });
-    await connection.query(`CREATE DATABASE IF NOT EXISTS \`${process.env.DB_NAME || 'mocktest_lms'}\`;`);
-    await connection.end();
+    // 1. Best-effort database creation (shared cPanel MySQL users may lack CREATE privilege)
+    try {
+      const connection = await mysql.createConnection({
+        host: process.env.DB_HOST || 'localhost',
+        port: parseInt(process.env.DB_PORT) || 3306,
+        user: process.env.DB_USER || 'root',
+        password: process.env.DB_PASS || '',
+      });
+      await connection.query(`CREATE DATABASE IF NOT EXISTS \`${process.env.DB_NAME || 'mocktest_lms'}\`;`);
+      await connection.end();
+    } catch (createErr) {
+      console.warn('ℹ️ Skipping CREATE DATABASE step:', createErr.message);
+    }
 
     // 2. Connect to Sequelize
     await sequelize.authenticate();
