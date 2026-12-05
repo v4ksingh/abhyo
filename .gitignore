@@ -57,3 +57,7 @@ client/build.log
 client/build_error.txt
 client/build_error2.txt
 client/build_utf8.log
+
+# Runtime / Passenger restart dirs
+tmp/
+server/tmp/
