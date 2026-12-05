@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, Link } from 'react-router-dom';
 import {
   Plus, Search, Edit, Trash2, BookOpen, Clock,
@@ -130,12 +131,12 @@ function QuestionPickerModal({ test, onClose, onSaved, categories }) {
 
   const pageAllSelected = questions.length > 0 && questions.every(q => selected.has(q.id));
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-stretch bg-black/50 backdrop-blur-sm">
-      <div className="relative flex flex-col w-full max-w-4xl mx-auto my-4 bg-white rounded-2xl shadow-2xl overflow-hidden animate-slide-up">
+  return createPortal(
+    <div className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-6 bg-black/50 backdrop-blur-sm">
+      <div className="relative flex flex-col w-full max-w-4xl h-[min(90vh,780px)] max-h-[90vh] bg-white rounded-2xl shadow-2xl overflow-hidden animate-slide-up">
 
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-gradient-to-r from-primary-50 to-slate-50 flex-shrink-0">
+        <div className="flex items-center justify-between flex-wrap gap-3 px-4 sm:px-6 py-4 border-b border-slate-100 bg-gradient-to-r from-primary-50 to-slate-50 flex-shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 bg-primary-600 rounded-xl flex items-center justify-center flex-shrink-0">
               <ListChecks className="w-5 h-5 text-white" />
@@ -283,7 +284,8 @@ function QuestionPickerModal({ test, onClose, onSaved, categories }) {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -466,7 +468,7 @@ export default function AdminTests() {
   const currentCat = ALL_CATEGORIES.find(c => c.id === category) || ALL_CATEGORIES[0];
 
   return (
-    <div className="flex gap-0 -mx-6 -mt-6 min-h-screen animate-fade-in">
+    <div className="flex gap-0 -mx-4 -mt-4 lg:-mx-6 lg:-mt-6 min-h-screen animate-fade-in">
 
       {/* ── LEFT SIDEBAR ─────────────────────────────────────── */}
       <aside className="w-56 flex-shrink-0 bg-white border-r border-slate-200 pt-6 pb-4 flex flex-col">
@@ -750,8 +752,8 @@ export default function AdminTests() {
       )}
 
       {/* ── CREATE / EDIT MODAL ───────────────────────────────── */}
-      {showModal && (
-        <div className="modal-overlay" onClick={() => setShowModal(false)}>
+      {showModal && createPortal(
+        <div className="modal-overlay !z-[99999]" onClick={() => setShowModal(false)}>
           <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto animate-slide-up"
             onClick={e => e.stopPropagation()}>
 
@@ -957,7 +959,8 @@ export default function AdminTests() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
 

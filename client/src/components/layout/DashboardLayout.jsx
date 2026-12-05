@@ -249,14 +249,14 @@ export default function DashboardLayout() {
       {/* Mobile Overlay */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-20 bg-black/60 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
       {/* Sidebar */}
       <aside
-        className={`fixed flex flex-col left-0 top-0 h-full z-30 w-64 bg-white/95 backdrop-blur-xl border-r border-slate-200
+        className={`fixed flex flex-col left-0 top-0 h-full z-40 lg:z-20 w-64 bg-white/95 backdrop-blur-xl border-r border-slate-200
                     transform transition-transform duration-300 lg:translate-x-0 lg:static lg:flex-shrink-0
                     ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
@@ -454,7 +454,7 @@ export default function DashboardLayout() {
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top Bar */}
-        <header className="relative z-50 h-16 bg-white/80 backdrop-blur-xl border-b border-slate-200 flex items-center px-4 lg:px-6 flex-shrink-0">
+        <header className="relative z-20 h-16 bg-white/80 backdrop-blur-xl border-b border-slate-200 flex items-center px-4 lg:px-6 flex-shrink-0">
           <button
             className="lg:hidden text-slate-500 hover:text-slate-900 mr-3"
             onClick={() => setSidebarOpen(true)}
