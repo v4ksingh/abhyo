@@ -6,7 +6,7 @@ import {
   ToggleLeft, ToggleRight, FileText, BarChart2,
   GraduationCap, Zap, Brain, Shield, Train, Building,
   Users, RefreshCw, CheckSquare, Square, ListChecks,
-  ChevronRight, ChevronLeft, X, Save
+  ChevronRight, ChevronLeft, X, Save, Layers
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import api from '../../lib/api';
@@ -57,10 +57,14 @@ function QuestionPickerModal({ test, onClose, onSaved, categories }) {
   // Filter state
   const [search, setSearch] = useState('');
   const [subjectId, setSubjectId] = useState('');
+  const [questionSet, setQuestionSet] = useState('');
+  const [sets, setSets] = useState([]);
+  const [unassignedSetCount, setUnassignedSetCount] = useState(0);
   const [difficulty, setDifficulty] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+  const [selectingAll, setSelectingAll] = useState(false);
 
   // Selection: set of question IDs currently assigned to this test
   const [selected, setSelected] = useState(new Set(test.questionIds || []));
@@ -70,6 +74,20 @@ function QuestionPickerModal({ test, onClose, onSaved, categories }) {
     api.get('/subjects').then(r => setSubjects(r.data.data || [])).catch(() => {});
   }, []);
 
+  // Fetch sets for current filters
+  useEffect(() => {
+    const params = {};
+    if (categoryId) params.categoryId = categoryId;
+    if (subjectId) params.subjectId = subjectId;
+    if (difficulty) params.difficulty = difficulty;
+    api.get('/questions/sets', { params })
+      .then(r => {
+        setSets(r.data?.data || []);
+        setUnassignedSetCount(r.data?.unassignedCount || 0);
+      })
+      .catch(() => {});
+  }, [categoryId, subjectId, difficulty]);
+
   // Fetch questions with filters
   const fetchQuestions = useCallback(async () => {
     setLoading(true);
@@ -77,6 +95,7 @@ function QuestionPickerModal({ test, onClose, onSaved, categories }) {
       const params = { page, limit: 15 };
       if (search) params.search = search;
       if (subjectId) params.subjectId = subjectId;
+      if (questionSet) params.questionSet = questionSet;
       if (difficulty) params.difficulty = difficulty;
       if (categoryId) params.categoryId = categoryId;
       const res = await api.get('/questions', { params });
@@ -84,9 +103,9 @@ function QuestionPickerModal({ test, onClose, onSaved, categories }) {
       setTotal(res.data.pagination?.total || 0);
     } catch { toast.error('Failed to load questions'); }
     finally { setLoading(false); }
-  }, [page, search, subjectId, difficulty, categoryId]);
+  }, [page, search, subjectId, questionSet, difficulty, categoryId]);
 
-  useEffect(() => { setPage(1); }, [search, subjectId, difficulty, categoryId]);
+  useEffect(() => { setPage(1); }, [search, subjectId, questionSet, difficulty, categoryId]);
   useEffect(() => { fetchQuestions(); }, [fetchQuestions]);
 
   const toggle = (id) => {
@@ -111,6 +130,30 @@ function QuestionPickerModal({ test, onClose, onSaved, categories }) {
       questions.forEach(q => next.delete(q.id));
       return next;
     });
+  };
+
+  const selectAllMatching = async () => {
+    setSelectingAll(true);
+    try {
+      const params = { idsOnly: true };
+      if (search) params.search = search;
+      if (subjectId) params.subjectId = subjectId;
+      if (questionSet) params.questionSet = questionSet;
+      if (difficulty) params.difficulty = difficulty;
+      if (categoryId) params.categoryId = categoryId;
+      const res = await api.get('/questions', { params });
+      const ids = res.data?.ids || [];
+      setSelected(prev => {
+        const next = new Set(prev);
+        ids.forEach(id => next.add(id));
+        return next;
+      });
+      toast.success(`Added ${ids.length} matching question${ids.length !== 1 ? 's' : ''} to selection`);
+    } catch {
+      toast.error('Failed to load matching question IDs');
+    } finally {
+      setSelectingAll(false);
+    }
   };
 
   const handleSave = async () => {
@@ -179,10 +222,18 @@ function QuestionPickerModal({ test, onClose, onSaved, categories }) {
             <option value="">All Categories</option>
             {categories?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          <select value={subjectId} onChange={e => setSubjectId(e.target.value)}
+          <select value={subjectId} onChange={e => { setSubjectId(e.target.value); setQuestionSet(''); }}
             className="input-field !py-2 !text-sm !w-auto min-w-32">
             <option value="">All Subjects</option>
             {subjects?.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+          <select value={questionSet} onChange={e => setQuestionSet(e.target.value)}
+            className="input-field !py-2 !text-sm !w-auto min-w-28">
+            <option value="">All Sets</option>
+            {sets.map(s => <option key={s.name} value={s.name}>{s.name} ({s.count})</option>)}
+            {unassignedSetCount > 0 && (
+              <option value="__none__">No Set ({unassignedSetCount})</option>
+            )}
           </select>
           <select value={difficulty} onChange={e => setDifficulty(e.target.value)}
             className="input-field !py-2 !text-sm !w-auto">
@@ -195,6 +246,13 @@ function QuestionPickerModal({ test, onClose, onSaved, categories }) {
             className="flex items-center gap-1.5 text-xs font-semibold text-primary-600 hover:text-primary-700 px-3 py-2 rounded-xl bg-primary-50 hover:bg-primary-100 transition-colors whitespace-nowrap">
             {pageAllSelected ? <><Square size={13} /> Deselect Page</> : <><CheckSquare size={13} /> Select Page</>}
           </button>
+          {total > questions.length && (
+            <button onClick={selectAllMatching} disabled={selectingAll}
+              className="flex items-center gap-1.5 text-xs font-semibold text-indigo-700 hover:text-indigo-800 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 transition-colors whitespace-nowrap disabled:opacity-50">
+              <Layers size={13} />
+              {selectingAll ? 'Selecting...' : `Select All (${total})`}
+            </button>
+          )}
         </div>
 
         {/* Question list */}
@@ -237,6 +295,11 @@ function QuestionPickerModal({ test, onClose, onSaved, categories }) {
                         {q.subject && (
                           <span className="text-[10px] font-semibold text-primary-600 bg-primary-50 border border-primary-100 px-2 py-0.5 rounded-full">
                             {q.subject}
+                          </span>
+                        )}
+                        {q.questionSet && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full">
+                            <Layers size={10} /> {q.questionSet}
                           </span>
                         )}
                         {q.topic && (

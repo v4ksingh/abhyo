@@ -68,6 +68,11 @@ const Question = sequelize.define('Question', {
   subjectId: { type: DataTypes.UUID, allowNull: true, comment: 'References Subject model' },
   subject: { type: DataTypes.STRING(100), allowNull: true },
   topic: { type: DataTypes.STRING(150), allowNull: true },
+  questionSet: {
+    type: DataTypes.STRING(100),
+    allowNull: true,
+    comment: 'Optional set label within a subject (e.g. Set 1, Set 2)',
+  },
   difficulty: { type: DataTypes.ENUM('easy', 'medium', 'hard'), defaultValue: 'medium' },
   marks: { type: DataTypes.FLOAT, defaultValue: 1 },
   negativeMarks: { type: DataTypes.FLOAT, defaultValue: 0 },
@@ -96,6 +101,7 @@ const Question = sequelize.define('Question', {
     { fields: ['difficulty'] },
     { fields: ['isActive'] },
     { fields: ['questionType'] },
+    { fields: ['questionSet'] },
   ],
 });
 

@@ -1,8 +1,9 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Plus, Search, Upload, Edit, Trash2, Brain,
-  Image, CheckSquare, AlignLeft, BookOpen, Columns,
-  X, ChevronDown, ChevronUp, Globe, Tag
+  Image, CheckSquare, Square, AlignLeft, BookOpen, Columns,
+  X, ChevronDown, ChevronUp, Globe, Tag, Layers
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import api from '../../lib/api';
@@ -45,24 +46,31 @@ const INIT_FORM = {
   correctAnswers: [],
   matchPairs: [{ left: '', right: '' },{ left: '', right: '' },{ left: '', right: '' },{ left: '', right: '' }],
   explanation: '', explanationHindi: '', explanationImage: '',
-  subjectId: '', topic: '', difficulty: 'medium', categoryId: '',
+  subjectId: '', topic: '', questionSet: '', difficulty: 'medium', categoryId: '',
   marks: 2, negativeMarks: 0.67, language: 'en', tags: '',
 };
+
+const QUICK_SET_PRESETS = ['Set 1', 'Set 2', 'Set 3', 'Set 4', 'Set 5'];
 
 // ══════════════════════════════════════════════════════════════
 // ADD/EDIT QUESTION MODAL
 // ══════════════════════════════════════════════════════════════
-function QuestionModal({ editQ, onClose, onSaved, subjects, categories }) {
+function QuestionModal({ editQ, onClose, onSaved, subjects, categories, availableSets = [] }) {
   const [form, setForm] = useState(() => {
     if (!editQ) return { ...INIT_FORM };
     return {
       ...INIT_FORM, ...editQ,
+      questionSet: editQ.questionSet || '',
       options: editQ.options?.length ? editQ.options : INIT_OPTIONS,
       correctAnswers: editQ.correctAnswers || [],
       matchPairs: editQ.matchPairs?.length ? editQ.matchPairs : INIT_FORM.matchPairs,
       tags: Array.isArray(editQ.tags) ? editQ.tags.join(', ') : editQ.tags || '',
     };
   });
+  const setSuggestions = useMemo(() => {
+    const merged = new Set([...QUICK_SET_PRESETS, ...availableSets.map(s => s.name)]);
+    return Array.from(merged).filter(Boolean);
+  }, [availableSets]);
   const [saving, setSaving] = useState(false);
   const [showHindi, setShowHindi] = useState(false);
   const [uploadingImg, setUploadingImg] = useState('');
@@ -143,6 +151,7 @@ function QuestionModal({ editQ, onClose, onSaved, subjects, categories }) {
     try {
       const payload = {
         ...form,
+        questionSet: form.questionSet?.trim() || null,
         tags: form.tags ? form.tags.split(',').map(t => t.trim()).filter(Boolean) : [],
         correctAnswers: form.questionType === 'multi_correct' ? form.correctAnswers : null,
         matchPairs: form.questionType === 'match' ? form.matchPairs : null,
@@ -165,8 +174,8 @@ function QuestionModal({ editQ, onClose, onSaved, subjects, categories }) {
 
   const t = form.questionType;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-stretch bg-black/60 backdrop-blur-sm overflow-y-auto py-4">
+  return createPortal(
+    <div className="fixed inset-0 z-[99999] flex items-stretch bg-black/60 backdrop-blur-sm overflow-y-auto p-3 sm:p-4">
       <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-3xl mx-auto my-auto flex flex-col animate-slide-up">
 
         {/* Header */}
@@ -394,7 +403,7 @@ function QuestionModal({ editQ, onClose, onSaved, subjects, categories }) {
           )}
 
           {/* ── Step 5: Meta ──────────────────────────────────── */}
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
               <label className="label">Category</label>
               <select value={form.categoryId || ''} onChange={e => set('categoryId', e.target.value)} className="input-field">
@@ -424,7 +433,7 @@ function QuestionModal({ editQ, onClose, onSaved, subjects, categories }) {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
               <label className="label">Marks</label>
               <input type="number" step="0.5" min={0} value={form.marks} onChange={e => set('marks', +e.target.value)} className="input-field" />
@@ -441,6 +450,51 @@ function QuestionModal({ editQ, onClose, onSaved, subjects, categories }) {
                 <option value="bilingual">Bilingual</option>
               </select>
             </div>
+            <div>
+              <label className="label flex items-center gap-1.5">
+                <Layers size={13} className="text-indigo-600" />
+                Question Set
+              </label>
+              <input
+                type="text"
+                list="modal-question-sets-list"
+                value={form.questionSet || ''}
+                onChange={e => set('questionSet', e.target.value)}
+                className="input-field"
+                placeholder="e.g. Set 1, Set 2"
+              />
+              <datalist id="modal-question-sets-list">
+                {setSuggestions.map(s => <option key={s} value={s} />)}
+              </datalist>
+            </div>
+          </div>
+
+          {/* Quick Set Pills */}
+          <div className="flex items-center gap-1.5 flex-wrap -mt-1">
+            <span className="text-[11px] font-semibold text-slate-500 mr-1">Quick Set:</span>
+            {setSuggestions.slice(0, 8).map(s => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => set('questionSet', s)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                  form.questionSet === s
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-indigo-50 hover:text-indigo-700'
+                }`}
+              >
+                {s}
+              </button>
+            ))}
+            {form.questionSet && (
+              <button
+                type="button"
+                onClick={() => set('questionSet', '')}
+                className="px-2 py-1 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50 transition-colors"
+              >
+                Clear
+              </button>
+            )}
           </div>
 
           <div>
@@ -492,7 +546,8 @@ function QuestionModal({ editQ, onClose, onSaved, subjects, categories }) {
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -507,13 +562,37 @@ export default function QuestionBank() {
   const [editQ, setEditQ] = useState(null);
   const [subjects, setSubjects] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [filters, setFilters] = useState({ subjectId: '', categoryId: '', difficulty: '', search: '', questionType: '' });
+  const [sets, setSets] = useState([]);
+  const [unassignedSetCount, setUnassignedSetCount] = useState(0);
+  const [filters, setFilters] = useState({
+    subjectId: '', categoryId: '', questionSet: '', difficulty: '', search: '', questionType: '',
+  });
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+
+  // Selection & Bulk Set Assignment
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [bulkSetValue, setBulkSetValue] = useState('Set 1');
+  const [bulkSaving, setBulkSaving] = useState(false);
+  const [selectingAllMatching, setSelectingAllMatching] = useState(false);
+  const [csvDefaultSet, setCsvDefaultSet] = useState('');
 
   const [showSubjectModal, setShowSubjectModal] = useState(false);
   const [subjectForm, setSubjectForm] = useState({ name: '', description: '', isActive: true });
   const [editSubjectId, setEditSubjectId] = useState(null);
+
+  const fetchSets = useCallback(async () => {
+    try {
+      const params = {};
+      if (filters.subjectId) params.subjectId = filters.subjectId;
+      if (filters.categoryId) params.categoryId = filters.categoryId;
+      if (filters.difficulty) params.difficulty = filters.difficulty;
+      if (filters.questionType) params.questionType = filters.questionType;
+      const res = await api.get('/questions/sets', { params });
+      setSets(res.data?.data || []);
+      setUnassignedSetCount(res.data?.unassignedCount || 0);
+    } catch {}
+  }, [filters.subjectId, filters.categoryId, filters.difficulty, filters.questionType]);
 
   const fetchQ = useCallback(async () => {
     setLoading(true);
@@ -522,7 +601,9 @@ export default function QuestionBank() {
       if (filters.search) params.search = filters.search;
       if (filters.subjectId) params.subjectId = filters.subjectId;
       if (filters.categoryId) params.categoryId = filters.categoryId;
+      if (filters.questionSet) params.questionSet = filters.questionSet;
       if (filters.difficulty) params.difficulty = filters.difficulty;
+      if (filters.questionType) params.questionType = filters.questionType;
       const res = await api.get('/questions', { params });
       setQuestions(res.data.data || []);
       setTotal(res.data.pagination?.total || 0);
@@ -545,11 +626,84 @@ export default function QuestionBank() {
   };
 
   useEffect(() => { fetchQ(); }, [fetchQ]);
+  useEffect(() => { fetchSets(); }, [fetchSets]);
   useEffect(() => { fetchSubjects(); fetchCategories(); }, []);
+
+  const allSetSuggestions = useMemo(() => {
+    const merged = new Set([...QUICK_SET_PRESETS, ...sets.map(s => s.name)]);
+    return Array.from(merged).filter(Boolean);
+  }, [sets]);
+
+  const pageAllSelected = questions.length > 0 && questions.every(q => selectedIds.has(q.id));
+
+  const toggleSelect = (id) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectPage = () => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (pageAllSelected) questions.forEach(q => next.delete(q.id));
+      else questions.forEach(q => next.add(q.id));
+      return next;
+    });
+  };
+
+  const handleSelectAllMatching = async () => {
+    setSelectingAllMatching(true);
+    try {
+      const params = { idsOnly: true };
+      if (filters.search) params.search = filters.search;
+      if (filters.subjectId) params.subjectId = filters.subjectId;
+      if (filters.categoryId) params.categoryId = filters.categoryId;
+      if (filters.questionSet) params.questionSet = filters.questionSet;
+      if (filters.difficulty) params.difficulty = filters.difficulty;
+      if (filters.questionType) params.questionType = filters.questionType;
+      const res = await api.get('/questions', { params });
+      const ids = res.data?.ids || [];
+      setSelectedIds(new Set(ids));
+      toast.success(`Selected ${ids.length} matching question${ids.length !== 1 ? 's' : ''}`);
+    } catch {
+      toast.error('Failed to select matching questions');
+    } finally {
+      setSelectingAllMatching(false);
+    }
+  };
+
+  const handleBulkAssignSet = async (targetSetName) => {
+    if (selectedIds.size === 0) return;
+    const setLabel = targetSetName !== undefined ? targetSetName : bulkSetValue;
+    setBulkSaving(true);
+    try {
+      const res = await api.put('/questions/bulk-set', {
+        questionIds: [...selectedIds],
+        questionSet: setLabel?.trim() || null,
+      });
+      const updatedCount = res.data?.data?.updatedCount ?? selectedIds.size;
+      const finalSet = res.data?.data?.questionSet;
+      toast.success(
+        finalSet
+          ? `Assigned ${updatedCount} question${updatedCount !== 1 ? 's' : ''} to "${finalSet}"`
+          : `Cleared set from ${updatedCount} question${updatedCount !== 1 ? 's' : ''}`
+      );
+      setSelectedIds(new Set());
+      fetchQ();
+      fetchSets();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to update question set');
+    } finally {
+      setBulkSaving(false);
+    }
+  };
 
   const handleDelete = async (id) => {
     if (!window.confirm('Delete this question?')) return;
-    try { await api.delete(`/questions/${id}`); toast.success('Deleted'); fetchQ(); }
+    try { await api.delete(`/questions/${id}`); toast.success('Deleted'); fetchQ(); fetchSets(); }
     catch { toast.error('Failed to delete'); }
   };
 
@@ -557,11 +711,12 @@ export default function QuestionBank() {
     const file = e.target.files[0];
     if (!file) return;
     const fd = new FormData();
+    if (csvDefaultSet.trim()) fd.append('questionSet', csvDefaultSet.trim());
     fd.append('file', file);
     try {
       const res = await api.post('/questions/import-csv', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       toast.success(`${res.data.data.created} questions imported!`);
-      setShowCSVModal(false); fetchQ();
+      setShowCSVModal(false); fetchQ(); fetchSets();
     } catch (err) { toast.error(err.response?.data?.error || 'CSV import failed'); }
   };
 
@@ -579,11 +734,12 @@ export default function QuestionBank() {
             data={questions} 
             filename="question_bank" 
             title="Question Bank Export" 
-            headers={['Question', 'Type', 'Subject', 'Topic', 'Difficulty', 'Marks']}
+            headers={['Question', 'Type', 'Subject', 'Set', 'Topic', 'Difficulty', 'Marks']}
             pdfDataMapping={(q) => [
               q.questionText,
               q.questionType,
               subjects.find(s => s.id === q.subjectId)?.name || q.subject || '-',
+              q.questionSet || '-',
               q.topic || '-',
               q.difficulty,
               q.marks
@@ -609,17 +765,25 @@ export default function QuestionBank() {
             onChange={e => { setFilters(f => ({ ...f, search: e.target.value })); setPage(1); }}
             className="input-field !pl-9" />
         </div>
-        <select value={filters.categoryId} onChange={e => { setFilters(f => ({ ...f, categoryId: e.target.value })); setPage(1); }}
+        <select value={filters.categoryId} onChange={e => { setFilters(f => ({ ...f, categoryId: e.target.value })); setPage(1); setSelectedIds(new Set()); }}
           className="input-field !w-auto">
           <option value="">All Categories</option>
           {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
-        <select value={filters.subjectId} onChange={e => { setFilters(f => ({ ...f, subjectId: e.target.value })); setPage(1); }}
+        <select value={filters.subjectId} onChange={e => { setFilters(f => ({ ...f, subjectId: e.target.value, questionSet: '' })); setPage(1); setSelectedIds(new Set()); }}
           className="input-field !w-auto">
           <option value="">All Subjects</option>
           {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
-        <select value={filters.difficulty} onChange={e => { setFilters(f => ({ ...f, difficulty: e.target.value })); setPage(1); }}
+        <select value={filters.questionSet} onChange={e => { setFilters(f => ({ ...f, questionSet: e.target.value })); setPage(1); setSelectedIds(new Set()); }}
+          className="input-field !w-auto">
+          <option value="">All Sets</option>
+          {sets.map(s => <option key={s.name} value={s.name}>{s.name} ({s.count})</option>)}
+          {unassignedSetCount > 0 && (
+            <option value="__none__">No Set Assigned ({unassignedSetCount})</option>
+          )}
+        </select>
+        <select value={filters.difficulty} onChange={e => { setFilters(f => ({ ...f, difficulty: e.target.value })); setPage(1); setSelectedIds(new Set()); }}
           className="input-field !w-auto">
           <option value="">Any Difficulty</option>
           <option value="easy">🟢 Easy</option>
@@ -630,7 +794,7 @@ export default function QuestionBank() {
         <div className="flex items-center gap-1.5 flex-wrap">
           {Q_TYPES.slice(0,3).map(qt => (
             <button key={qt.id}
-              onClick={() => setFilters(f => ({ ...f, questionType: f.questionType === qt.id ? '' : qt.id }))}
+              onClick={() => { setFilters(f => ({ ...f, questionType: f.questionType === qt.id ? '' : qt.id })); setPage(1); }}
               className={`text-xs px-2.5 py-1 rounded-full font-semibold transition-colors ${
                 filters.questionType === qt.id ? 'bg-primary-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}>
@@ -639,6 +803,121 @@ export default function QuestionBank() {
           ))}
         </div>
       </div>
+
+      {/* Quick Set Tabs Strip (especially useful when filtering a Subject like Mathematics) */}
+      {(sets.length > 0 || unassignedSetCount > 0) && (
+        <div className="flex items-center gap-2 flex-wrap bg-white border border-slate-200 rounded-2xl px-4 py-2.5 shadow-2xs">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 mr-1">
+            <Layers size={14} className="text-indigo-600" />
+            Sets:
+          </span>
+          <button
+            type="button"
+            onClick={() => { setFilters(f => ({ ...f, questionSet: '' })); setPage(1); }}
+            className={`px-3 py-1 rounded-xl text-xs font-bold transition-colors ${
+              filters.questionSet === ''
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            All Sets
+          </button>
+          {sets.map(s => (
+            <button
+              key={s.name}
+              type="button"
+              onClick={() => { setFilters(f => ({ ...f, questionSet: s.name })); setPage(1); }}
+              className={`px-3 py-1 rounded-xl text-xs font-bold transition-colors ${
+                filters.questionSet === s.name
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200'
+              }`}
+            >
+              {s.name} ({s.count})
+            </button>
+          ))}
+          {unassignedSetCount > 0 && (
+            <button
+              type="button"
+              onClick={() => { setFilters(f => ({ ...f, questionSet: '__none__' })); setPage(1); }}
+              className={`px-3 py-1 rounded-xl text-xs font-semibold transition-colors ${
+                filters.questionSet === '__none__'
+                  ? 'bg-slate-800 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              No Set ({unassignedSetCount})
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Bulk Selection & Move to Set Bar */}
+      {questions.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl px-4 py-2.5 shadow-2xs">
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={toggleSelectPage}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary-600 bg-primary-50 hover:bg-primary-100 px-3 py-1.5 rounded-xl transition-colors"
+            >
+              {pageAllSelected ? <><Square size={13} /> Deselect Page</> : <><CheckSquare size={13} /> Select Page ({questions.length})</>}
+            </button>
+            {total > questions.length && (
+              <button
+                type="button"
+                disabled={selectingAllMatching}
+                onClick={handleSelectAllMatching}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-xl transition-colors disabled:opacity-50"
+              >
+                {selectingAllMatching ? 'Selecting...' : `Select All Matching (${total})`}
+              </button>
+            )}
+            {selectedIds.size > 0 && (
+              <span className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 bg-slate-100 px-3 py-1.5 rounded-xl">
+                {selectedIds.size} selected
+                <button type="button" onClick={() => setSelectedIds(new Set())} className="text-rose-600 hover:underline font-semibold">
+                  Clear
+                </button>
+              </span>
+            )}
+          </div>
+
+          {selectedIds.size > 0 && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-semibold text-slate-600">Assign selected to:</span>
+              <input
+                type="text"
+                list="bulk-question-sets-list"
+                value={bulkSetValue}
+                onChange={e => setBulkSetValue(e.target.value)}
+                placeholder="e.g. Set 1"
+                className="input-field !py-1.5 !px-3 !text-xs !w-36"
+              />
+              <datalist id="bulk-question-sets-list">
+                {allSetSuggestions.map(s => <option key={s} value={s} />)}
+              </datalist>
+              <button
+                type="button"
+                disabled={bulkSaving || !bulkSetValue.trim()}
+                onClick={() => handleBulkAssignSet(bulkSetValue)}
+                className="btn-primary !py-1.5 !px-3 !text-xs flex items-center gap-1.5"
+              >
+                <Layers size={13} />
+                {bulkSaving ? 'Saving...' : 'Apply Set'}
+              </button>
+              <button
+                type="button"
+                disabled={bulkSaving}
+                onClick={() => handleBulkAssignSet('')}
+                className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 transition-colors"
+              >
+                Remove Set
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* List */}
       {loading ? (
@@ -654,9 +933,18 @@ export default function QuestionBank() {
         </div>
       ) : (
         <div className="space-y-2">
-          {questions.map((q, idx) => (
-            <div key={q.id} className="bg-white border border-slate-200 rounded-xl p-4 hover:border-primary-200 hover:shadow-sm transition-all group">
+          {questions.map((q, idx) => {
+            const isSelected = selectedIds.has(q.id);
+            return (
+            <div key={q.id} className={`bg-white border rounded-xl p-4 hover:border-primary-200 hover:shadow-sm transition-all group ${isSelected ? 'border-indigo-400 bg-indigo-50/30' : 'border-slate-200'}`}>
               <div className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={isSelected}
+                  onChange={() => toggleSelect(q.id)}
+                  aria-label={`Select question ${((page - 1) * 20) + idx + 1}`}
+                  className="mt-1 w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer flex-shrink-0"
+                />
                 <span className="text-[11px] text-slate-400 font-mono pt-0.5 min-w-6 flex-shrink-0">
                   {((page - 1) * 20) + idx + 1}.
                 </span>
@@ -702,6 +990,11 @@ export default function QuestionBank() {
                     {q.subjectId && subjects.find(s => s.id === q.subjectId) && (
                       <span className="badge-info text-[10px]">{subjects.find(s => s.id === q.subjectId).name}</span>
                     )}
+                    {q.questionSet && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-full">
+                        <Layers size={10} /> {q.questionSet}
+                      </span>
+                    )}
                     {q.topic && <span className="text-[10px] text-slate-400">• {q.topic}</span>}
                     <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${DIFF_BADGE[q.difficulty]}`}>{q.difficulty}</span>
                     <span className="text-[10px] text-slate-400">+{q.marks}m{q.negativeMarks > 0 ? ` / −${q.negativeMarks}m` : ''}</span>
@@ -726,7 +1019,8 @@ export default function QuestionBank() {
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -742,15 +1036,15 @@ export default function QuestionBank() {
       )}
 
       {/* CSV Modal */}
-      {showCSVModal && (
-        <div className="modal-overlay" onClick={() => setShowCSVModal(false)}>
+      {showCSVModal && createPortal(
+        <div className="modal-overlay !z-[99999]" onClick={() => setShowCSVModal(false)}>
           <div className="modal-content" onClick={e => e.stopPropagation()}>
             <h3 className="text-lg font-bold text-slate-900 mb-4">📥 Import Questions via CSV</h3>
             <div className="p-4 bg-slate-50 rounded-xl text-xs text-slate-500 mb-4 space-y-2 border border-slate-200">
               <div className="flex justify-between items-start mb-1">
                 <p className="font-semibold text-slate-700">Required CSV columns:</p>
                 <a 
-                  href={encodeURI("data:text/csv;charset=utf-8,question,questionHindi,optionA,optionAHindi,optionB,optionBHindi,optionC,optionCHindi,optionD,optionDHindi,correctAnswer,subject,category,topic,difficulty,marks,negativeMarks,explanation,explanationHindi\n\"What is the capital of India?\",\"भारत की राजधानी क्या है?\",\"Mumbai\",\"मुंबई\",\"New Delhi\",\"नई दिल्ली\",\"Kolkata\",\"कोलकाता\",\"Chennai\",\"चेन्नई\",\"B\",\"Geography\",\"General\",\"Capitals\",\"easy\",\"2\",\"0.5\",\"New Delhi is the correct answer.\",\"नई दिल्ली सही उत्तर है।\"")} 
+                  href={encodeURI("data:text/csv;charset=utf-8,question,questionHindi,optionA,optionAHindi,optionB,optionBHindi,optionC,optionCHindi,optionD,optionDHindi,correctAnswer,subject,category,topic,questionSet,difficulty,marks,negativeMarks,explanation,explanationHindi\n\"What is the capital of India?\",\"भारत की राजधानी क्या है?\",\"Mumbai\",\"मुंबई\",\"New Delhi\",\"नई दिल्ली\",\"Kolkata\",\"कोलकाता\",\"Chennai\",\"चेन्नई\",\"B\",\"Geography\",\"General\",\"Capitals\",\"Set 1\",\"easy\",\"2\",\"0.5\",\"New Delhi is the correct answer.\",\"नई दिल्ली सही उत्तर है।\"")} 
                   download="questions_import_sample.csv" 
                   className="text-primary-600 font-bold hover:underline flex items-center gap-1 bg-primary-50 px-2 py-1 rounded"
                 >
@@ -758,7 +1052,7 @@ export default function QuestionBank() {
                 </a>
               </div>
               <code className="text-primary-600 block">question, optionA, optionB, optionC, optionD, correctAnswer, subject</code>
-              <p>Optional Details: <code className="text-slate-600">category, topic, difficulty, marks, negativeMarks, explanation</code></p>
+              <p>Optional Details: <code className="text-slate-600">category, topic, questionSet (or set), difficulty, marks, negativeMarks, explanation</code></p>
               <p>Hindi Support: <code className="text-slate-600">questionHindi, optionAHindi, optionBHindi, optionCHindi, optionDHindi, explanationHindi</code></p>
               <p>Tips:</p>
               <ul className="list-disc pl-4 space-y-1">
@@ -766,6 +1060,46 @@ export default function QuestionBank() {
                 <li><code className="text-slate-800 font-bold">correctAnswer</code> should be A, B, C, or D.</li>
               </ul>
             </div>
+
+            <div className="mb-4">
+              <label className="label flex items-center gap-1.5">
+                <Layers size={13} className="text-indigo-600" />
+                Assign Imported Questions to Set <span className="text-xs font-normal text-slate-400">(optional fallback if CSV has no set column)</span>
+              </label>
+              <input
+                type="text"
+                list="csv-question-sets-list"
+                value={csvDefaultSet}
+                onChange={e => setCsvDefaultSet(e.target.value)}
+                className="input-field"
+                placeholder="e.g. Set 1 or Set 2 (leave blank for none)"
+              />
+              <datalist id="csv-question-sets-list">
+                {allSetSuggestions.map(s => <option key={s} value={s} />)}
+              </datalist>
+              <div className="flex items-center gap-1.5 flex-wrap mt-2">
+                {allSetSuggestions.slice(0, 6).map(s => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setCsvDefaultSet(s)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                      csvDefaultSet === s
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-indigo-50'
+                    }`}
+                  >
+                    {s}
+                  </button>
+                ))}
+                {csvDefaultSet && (
+                  <button type="button" onClick={() => setCsvDefaultSet('')} className="text-xs text-rose-600 hover:underline px-1.5">
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+
             <label className="block">
               <div className="border-2 border-dashed border-slate-300 hover:border-primary-500 rounded-xl p-8 text-center cursor-pointer transition-colors">
                 <Upload className="w-8 h-8 text-slate-400 mx-auto mb-2" />
@@ -776,7 +1110,8 @@ export default function QuestionBank() {
             </label>
             <button onClick={() => setShowCSVModal(false)} className="btn-secondary w-full mt-3">Cancel</button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Question Modal */}
@@ -785,14 +1120,15 @@ export default function QuestionBank() {
           editQ={editQ}
           subjects={subjects}
           categories={categories}
+          availableSets={sets}
           onClose={() => setShowModal(false)}
-          onSaved={() => { fetchQ(); fetchSubjects(); }}
+          onSaved={() => { fetchQ(); fetchSubjects(); fetchSets(); }}
         />
       )}
 
       {/* Subject Manager Modal */}
-      {showSubjectModal && (
-        <div className="modal-overlay z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={() => setShowSubjectModal(false)}>
+      {showSubjectModal && createPortal(
+        <div className="modal-overlay !z-[99999] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={() => setShowSubjectModal(false)}>
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[80vh] flex flex-col animate-slide-up" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
               <h3 className="font-bold text-lg text-slate-900">Manage Subjects</h3>
@@ -849,7 +1185,8 @@ export default function QuestionBank() {
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
