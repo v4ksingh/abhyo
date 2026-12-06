@@ -40,6 +40,7 @@ function TestLobbyInner() {
   const navigate   = useNavigate();
   const { user }   = useAuthStore();
   const isAdmin    = user?.role === 'superadmin';
+  const isStaff    = ['superadmin', 'admin', 'content_manager', 'teacher'].includes(user?.role);
 
   const [test, setTest]         = useState(null);
   const [loading, setLoading]   = useState(true);
@@ -91,7 +92,9 @@ function TestLobbyInner() {
       setCounting(true);
     } catch (err) {
       const data = err.response?.data;
-      if (err.response?.status === 403 && data?.requiresPayment) {
+      if (err.response?.status === 403 && data?.notYetAvailable) {
+        toast.error(data.error || 'This test is scheduled for a future date');
+      } else if (err.response?.status === 403 && data?.requiresPayment) {
         // Fetch plans to show the actual plan value
         try {
           const subRes = await api.get(isAdmin ? '/institute/subscription' : '/payments/student-plans');
@@ -188,6 +191,10 @@ function TestLobbyInner() {
   );
 
   const type  = TYPE_MAP[test.type] || { label: test.type, bg: '#f3f4f6', color: '#374151', icon: '📋' };
+  const isScheduledFuture = Boolean(test.scheduledAt && new Date(test.scheduledAt) > new Date() && !isStaff);
+  const scheduledLabel = test.scheduledAt
+    ? new Date(test.scheduledAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : '';
   const totalQ = Number(test.totalQuestions) || 0;
   const totalM = Number(test.totalMarks) || 0;
   const mpq   = totalQ > 0 ? (totalM / totalQ).toFixed(1) : '—';
@@ -260,6 +267,18 @@ function TestLobbyInner() {
               ))}
             </div>
           </div>
+
+          {isScheduledFuture && (
+            <div style={{ background:'#f0f9ff', border:'1px solid #bae6fd', borderRadius:12, padding:'12px 16px', display:'flex', alignItems:'center', gap:12 }}>
+              <span style={{ fontSize:20 }}>🗓️</span>
+              <div>
+                <p style={{ fontWeight:800, fontSize:13, color:'#0369a1', margin:0 }}>Upcoming Scheduled Test</p>
+                <p style={{ fontSize:12, color:'#0c4a6e', margin:'2px 0 0' }}>
+                  This test unlocks on <strong>{scheduledLabel}</strong>. You can review the syllabus and instructions now.
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Tabs */}
           <div style={{ display:'flex', gap:6 }}>
@@ -459,6 +478,15 @@ function TestLobbyInner() {
               <p style={{ fontWeight:700, fontSize:13, color:'#b45309', margin:'0 0 4px' }}>👁 Admin Preview</p>
               <p style={{ fontSize:11, color:'#92400e', margin:'0 0 10px' }}>Students see this before starting.</p>
               <button onClick={goBack} style={{ width:'100%', padding:'9px', background:'#fff', border:'1px solid #fde68a', borderRadius:8, fontSize:12, fontWeight:600, color:'#92400e', cursor:'pointer' }}>← Back to Tests</button>
+            </div>
+          ) : isScheduledFuture ? (
+            <div style={{ display:'flex', flexDirection:'column', gap:6 }}>
+              <button disabled
+                style={{ padding:'13px', borderRadius:12, fontSize:13, fontWeight:800, border:'1px solid #bae6fd', cursor:'not-allowed', background:'#f0f9ff', color:'#0369a1' }}>
+                Avail From {new Date(test.scheduledAt).toLocaleDateString('en-IN', { day:'numeric', month:'short' })}
+              </button>
+              <p style={{ textAlign:'center', fontSize:11, color:'#6b7280', margin:0 }}>Unlocks on {scheduledLabel}</p>
+              <button onClick={goBack} style={{ padding:'8px', background:'none', border:'none', color:'#9ca3af', fontSize:12, cursor:'pointer' }}>← Back to Tests</button>
             </div>
           ) : (
             <div style={{ display:'flex', flexDirection:'column', gap:6 }}>

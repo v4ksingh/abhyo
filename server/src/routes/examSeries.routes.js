@@ -14,6 +14,7 @@ router.post('/webhook',           protect, canManageContent, ctrl.createSeries);
 router.put('/admin/:id',          protect, canManageContent, ctrl.updateSeries);
 router.delete('/admin/:id',       protect, authorize('superadmin', 'admin'), ctrl.deleteSeries);
 router.post('/admin/:id/assign-tests', protect, canManageContent, ctrl.assignTests);
+router.post('/admin/:id/schedule-timeline', protect, canManageContent, ctrl.createSeriesTimeline);
 router.get('/admin/:id/tests',    protect, canManageContent, ctrl.getSeriesTests);
 
 // ── Public routes (after admin to avoid slug clash) ──────────

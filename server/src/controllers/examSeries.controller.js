@@ -1,5 +1,20 @@
 const { ExamSeries, Test } = require('../models');
+const { sequelize } = require('../config/database');
 const { Op } = require('sequelize');
+const cache = require('../utils/cache.util');
+
+const sortSeriesTests = (tests = []) => {
+  const now = Date.now();
+  return [...tests].sort((a, b) => {
+    const aSched = a.scheduledAt ? new Date(a.scheduledAt).getTime() : null;
+    const bSched = b.scheduledAt ? new Date(b.scheduledAt).getTime() : null;
+    const aUpcoming = aSched !== null && aSched > now;
+    const bUpcoming = bSched !== null && bSched > now;
+    if (aUpcoming !== bUpcoming) return aUpcoming ? 1 : -1;
+    if (aUpcoming && bUpcoming) return aSched - bSched;
+    return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+  });
+};
 
 // ── slug helper ─────────────────────────────────────────────────
 const toSlug = (str) => {
@@ -52,13 +67,17 @@ exports.getSeriesBySlug = async (req, res) => {
     // Get tests in this series
     const tests = await Test.findAll({
       where: { seriesId: series.id, isActive: true },
-      attributes: ['id','title','type','duration','totalMarks','totalQuestions',
-                   'isFree','price','totalAttempts','negativeMarkingEnabled',
-                   'difficultyTag','category','scheduledAt'],
+      attributes: [
+        'id', 'title', 'description', 'type', 'category', 'subCategory', 'language',
+        'duration', 'totalMarks', 'passingMarks', 'totalQuestions',
+        'isFree', 'price', 'totalAttempts',
+        'negativeMarkingEnabled', 'negativeMarkingValue',
+        'difficultyTag', 'scheduledAt', 'expiresAt', 'createdAt',
+      ],
       order: [['createdAt', 'ASC']],
     });
 
-    res.json({ success: true, data: { ...series.toJSON(), tests } });
+    res.json({ success: true, data: { ...series.toJSON(), tests: sortSeriesTests(tests) } });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -224,12 +243,104 @@ exports.assignTests = async (req, res) => {
     const series = await ExamSeries.findByPk(req.params.id);
     if (!series) return res.status(404).json({ error: 'Series not found' });
 
-    await Test.update({ seriesId: series.id }, { where: { id: testIds } });
+    if (testIds.length > 0) {
+      await Test.update({ seriesId: null }, { where: { seriesId: series.id, id: { [Op.notIn]: testIds } } });
+      await Test.update({ seriesId: series.id }, { where: { id: testIds } });
+    } else {
+      await Test.update({ seriesId: null }, { where: { seriesId: series.id } });
+    }
     const count = await Test.count({ where: { seriesId: series.id } });
     await series.update({ totalTests: count });
+    cache.delByPattern('tests:*');
 
     res.json({ success: true, message: `${testIds.length} test(s) assigned`, totalTests: count });
   } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+};
+
+// ── POST /admin/exam-series/:id/schedule-timeline (batch create upcoming tests) ──
+exports.createSeriesTimeline = async (req, res) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const series = await ExamSeries.findByPk(req.params.id, { transaction });
+    if (!series) {
+      await transaction.rollback();
+      return res.status(404).json({ error: 'Series not found' });
+    }
+
+    const items = Array.isArray(req.body?.tests) ? req.body.tests : [];
+    if (items.length === 0) {
+      await transaction.rollback();
+      return res.status(400).json({ error: 'Provide at least one scheduled test item' });
+    }
+    if (items.length > 50) {
+      await transaction.rollback();
+      return res.status(400).json({ error: 'Maximum 50 tests can be scheduled in a single batch' });
+    }
+
+    const allowedTypes = ['mock', 'pyp', 'daily_quiz', 'sectional'];
+    const allowedLangs = ['en', 'hi', 'bilingual'];
+    const created = [];
+
+    for (const raw of items) {
+      const title = String(raw?.title || '').trim();
+      if (!title) {
+        await transaction.rollback();
+        return res.status(400).json({ error: 'Each scheduled test must have a title' });
+      }
+      let scheduledAt = null;
+      if (raw.scheduledAt) {
+        const parsed = new Date(raw.scheduledAt);
+        if (Number.isNaN(parsed.getTime())) {
+          await transaction.rollback();
+          return res.status(400).json({ error: `Invalid schedule date for "${title}"` });
+        }
+        scheduledAt = parsed;
+      }
+
+      const type = allowedTypes.includes(raw.type) ? raw.type : 'mock';
+      const language = allowedLangs.includes(raw.language) ? raw.language : 'en';
+      const isFree = raw.isFree !== undefined ? Boolean(raw.isFree) : Boolean(series.isFree);
+
+      const test = await Test.create({
+        title,
+        description: raw.description || '',
+        type,
+        category: raw.category || series.category || 'General',
+        subCategory: raw.subCategory || '',
+        language,
+        duration: Math.max(1, parseInt(raw.duration, 10) || 60),
+        totalMarks: Math.max(0, parseInt(raw.totalMarks, 10) || 100),
+        passingMarks: Math.max(0, parseInt(raw.passingMarks, 10) || 33),
+        totalQuestions: Math.max(0, parseInt(raw.totalQuestions, 10) || 0),
+        negativeMarkingEnabled: Boolean(raw.negativeMarkingEnabled),
+        negativeMarkingValue: Number(raw.negativeMarkingValue) || 0.25,
+        isFree,
+        price: isFree ? 0 : (Number(raw.price) || series.price || 999),
+        isActive: raw.isActive !== undefined ? Boolean(raw.isActive) : true,
+        isDailyQuiz: type === 'daily_quiz',
+        difficultyTag: ['easy', 'medium', 'hard'].includes(raw.difficultyTag) ? raw.difficultyTag : 'medium',
+        scheduledAt,
+        seriesId: series.id,
+        createdBy: req.user.id,
+      }, { transaction });
+      created.push(test);
+    }
+
+    const totalTests = await Test.count({ where: { seriesId: series.id }, transaction });
+    await series.update({ totalTests }, { transaction });
+    await transaction.commit();
+    cache.delByPattern('tests:*');
+
+    res.status(201).json({
+      success: true,
+      message: `${created.length} test(s) added to schedule`,
+      data: created,
+      totalTests,
+    });
+  } catch (err) {
+    await transaction.rollback();
     res.status(500).json({ error: err.message });
   }
 };
@@ -239,10 +350,14 @@ exports.getSeriesTests = async (req, res) => {
   try {
     const tests = await Test.findAll({
       where: { seriesId: req.params.id },
-      attributes: ['id','title','type','duration','totalMarks','totalQuestions','isActive','isFree','totalAttempts'],
+      attributes: [
+        'id', 'title', 'description', 'type', 'category', 'subCategory', 'language',
+        'duration', 'totalMarks', 'totalQuestions', 'isActive', 'isFree', 'price',
+        'totalAttempts', 'scheduledAt', 'createdAt',
+      ],
       order: [['createdAt', 'ASC']],
     });
-    res.json({ success: true, data: tests });
+    res.json({ success: true, data: sortSeriesTests(tests) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

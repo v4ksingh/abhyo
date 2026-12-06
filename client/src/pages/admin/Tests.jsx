@@ -6,7 +6,7 @@ import {
   ToggleLeft, ToggleRight, FileText, BarChart2,
   GraduationCap, Zap, Brain, Shield, Train, Building,
   Users, RefreshCw, CheckSquare, Square, ListChecks,
-  ChevronRight, ChevronLeft, X, Save, Layers
+  ChevronRight, ChevronLeft, X, Save, Layers, Calendar, CalendarClock
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import api from '../../lib/api';
@@ -33,9 +33,31 @@ const TYPE_LABEL = { mock: 'Mock', pyp: 'PYP', daily_quiz: 'Daily Quiz', section
 
 const DIFF_COLOR = { easy: 'text-emerald-600 bg-emerald-50', medium: 'text-amber-600 bg-amber-50', hard: 'text-red-600 bg-red-50' };
 
+const toLocalDateTimeInput = (val) => {
+  if (!val) return '';
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+const addDaysAtNineAM = (days) => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  d.setHours(9, 0, 0, 0);
+  return toLocalDateTimeInput(d);
+};
+
+const formatScheduleBadge = (val) => {
+  if (!val) return '';
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+};
+
 const INIT_FORM = {
   title: '', description: '', type: 'mock', category: 'UPSC', subCategory: '',
-  duration: 120, totalMarks: 100, passingMarks: 33,
+  duration: 120, totalQuestions: 0, totalMarks: 100, passingMarks: 33,
   negativeMarkingEnabled: false, negativeMarkingValue: 0.67,
   isFree: true, price: 0, shuffleQuestions: false,
   showResultImmediately: true, allowReview: true,
@@ -43,6 +65,7 @@ const INIT_FORM = {
   examName: '', year: '', shift: '', cutoffMarks: '', expectedCutoff: '',
   difficultyTag: 'medium',
   seriesId: '',
+  scheduledAt: '',
 };
 
 // ══════════════════════════════════════════════════════════════
@@ -472,8 +495,9 @@ export default function AdminTests() {
 
   // ── Modal helpers ────────────────────────────────────────────
   const openCreate = (prefillSeriesId = '') => {
+    const safeSeriesId = typeof prefillSeriesId === 'string' ? prefillSeriesId : '';
     setEditTest(null);
-    setForm({ ...INIT_FORM, category: category !== 'all' ? category : (dbCategories[0]?.name || ''), seriesId: prefillSeriesId });
+    setForm({ ...INIT_FORM, category: category !== 'all' ? category : (dbCategories[0]?.name || ''), seriesId: safeSeriesId });
     setShowModal(true);
   };
   const openEdit = (test) => {
@@ -485,6 +509,7 @@ export default function AdminTests() {
       examName: test.examName || '', cutoffMarks: test.cutoffMarks || '',
       expectedCutoff: test.expectedCutoff || '',
       seriesId: test.seriesId || '',
+      scheduledAt: toLocalDateTimeInput(test.scheduledAt),
     });
     setShowModal(true);
   };
@@ -500,6 +525,8 @@ export default function AdminTests() {
         cutoffMarks: form.cutoffMarks ? parseFloat(form.cutoffMarks) : null,
         expectedCutoff: form.expectedCutoff ? parseFloat(form.expectedCutoff) : null,
         isDailyQuiz: form.type === 'daily_quiz',
+        scheduledAt: form.scheduledAt ? new Date(form.scheduledAt).toISOString() : null,
+        seriesId: form.seriesId || null,
       };
       if (editTest) {
         await api.put(`/tests/${editTest.id}`, payload);
@@ -725,6 +752,12 @@ export default function AdminTests() {
                     {/* Title */}
                     <h3 className="font-bold text-slate-900 text-sm leading-snug mb-1 line-clamp-2">{test.title}</h3>
 
+                    {test.scheduledAt && new Date(test.scheduledAt) > new Date() && (
+                      <p className="text-[11px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 rounded-lg px-2.5 py-1 mb-2 inline-flex items-center gap-1.5 w-fit">
+                        <CalendarClock size={12} /> Avail From {formatScheduleBadge(test.scheduledAt)}
+                      </p>
+                    )}
+
                     {/* PYP meta */}
                     {test.type === 'pyp' && test.year && (
                       <p className="text-xs text-amber-600 font-medium mb-1.5 flex items-center gap-1">
@@ -751,7 +784,9 @@ export default function AdminTests() {
                     {!hasQuestions && (
                       <div className="flex items-center gap-1.5 text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5 mb-2">
                         <span className="text-base">⚠️</span>
-                        No questions assigned yet
+                        {test.totalQuestions > 0
+                          ? `Planned ${test.totalQuestions} Qs — assign questions before release`
+                          : 'No questions assigned yet'}
                       </div>
                     )}
 
@@ -919,10 +954,12 @@ export default function AdminTests() {
                 </div>
               )}
 
-              {/* Duration / Marks */}
-              <div className="grid grid-cols-3 gap-4">
+              {/* Duration / Planned Qs / Marks */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div><label className="label">Duration (min) *</label>
                   <input type="number" value={form.duration} onChange={e => setForm({ ...form, duration: +e.target.value })} className="input-field" min={1} required /></div>
+                <div><label className="label">Planned Qs</label>
+                  <input type="number" value={form.totalQuestions ?? 0} onChange={e => setForm({ ...form, totalQuestions: +e.target.value })} className="input-field" min={0} placeholder="Auto" /></div>
                 <div><label className="label">Total Marks</label>
                   <input type="number" value={form.totalMarks} onChange={e => setForm({ ...form, totalMarks: +e.target.value })} className="input-field" min={0} /></div>
                 <div><label className="label">Passing Marks</label>
@@ -959,6 +996,50 @@ export default function AdminTests() {
                     ✓ This test will appear on the <strong>{seriesList.find(s=>s.id===form.seriesId)?.examName}</strong> landing page.
                   </p>
                 )}
+              </div>
+
+              {/* Release Schedule / Future Timeline */}
+              <div className="bg-sky-50/70 border border-sky-200 rounded-2xl p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <label className="label !mb-0 !text-sky-800 flex items-center gap-2">
+                    <CalendarClock size={15} /> Release Schedule <span className="text-xs font-normal text-sky-600">(Future Test Timeline)</span>
+                  </label>
+                  {form.scheduledAt && (
+                    <button type="button" onClick={() => setForm({ ...form, scheduledAt: '' })}
+                      className="text-xs font-semibold text-sky-700 hover:text-sky-900 underline">
+                      Clear (Publish Now)
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="datetime-local"
+                  value={form.scheduledAt || ''}
+                  onChange={e => setForm({ ...form, scheduledAt: e.target.value })}
+                  className="input-field !bg-white"
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { label: 'Live Now', val: '' },
+                    { label: '+1 Day', val: addDaysAtNineAM(1) },
+                    { label: '+3 Days', val: addDaysAtNineAM(3) },
+                    { label: '+7 Days', val: addDaysAtNineAM(7) },
+                    { label: '+14 Days', val: addDaysAtNineAM(14) },
+                  ].map(preset => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => setForm({ ...form, scheduledAt: preset.val })}
+                      className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-white border border-sky-200 text-sky-700 hover:bg-sky-100 transition-colors"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-sky-700">
+                  {form.scheduledAt && new Date(form.scheduledAt) > new Date()
+                    ? `Students will see "Avail From ${formatScheduleBadge(form.scheduledAt)}" on the Exam Series timeline until this date.`
+                    : 'Leave blank to unlock this test immediately once published.'}
+                </p>
               </div>
 
               {/* Settings toggles */}

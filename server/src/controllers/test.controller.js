@@ -1,7 +1,21 @@
 const { Op, fn, col } = require('sequelize');
 const { sequelize } = require('../config/database');
-const { Test, Question, Result, Batch, BatchTest, BatchStudent, User, Institute, Payment } = require('../models');
+const { Test, Question, Result, Batch, BatchTest, BatchStudent, User, Institute, Payment, ExamSeries } = require('../models');
 const cache = require('../utils/cache.util');
+
+const STAFF_ROLES = ['superadmin', 'admin', 'content_manager', 'teacher'];
+
+const normalizeDateField = (val) => {
+  if (val === '' || val === null || val === undefined) return null;
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+
+const syncSeriesTestCount = async (seriesId) => {
+  if (!seriesId) return;
+  const count = await Test.count({ where: { seriesId } });
+  await ExamSeries.update({ totalTests: count }, { where: { id: seriesId } });
+};
 
 // ─── List Tests ────────────────────────────────────────
 exports.getTests = async (req, res) => {
@@ -90,8 +104,11 @@ exports.getTest = async (req, res) => {
 // ─── Create Test ────────────────────────────────────────
 exports.createTest = async (req, res) => {
   try {
-    const data = req.body;
+    const data = { ...req.body };
     data.createdBy = req.user.id;
+    if ('scheduledAt' in data) data.scheduledAt = normalizeDateField(data.scheduledAt);
+    if ('expiresAt' in data) data.expiresAt = normalizeDateField(data.expiresAt);
+    if (data.seriesId === '') data.seriesId = null;
 
     // Flatten negativeMarking object if sent from frontend
     if (data.negativeMarking) {
@@ -116,6 +133,9 @@ exports.createTest = async (req, res) => {
       await test.update({ totalMarks });
     }
 
+    if (test.seriesId) await syncSeriesTestCount(test.seriesId);
+    cache.delByPattern('tests:*');
+
     res.status(201).json({ success: true, data: test });
   } catch (err) {
     console.error(err);
@@ -129,7 +149,12 @@ exports.updateTest = async (req, res) => {
     const test = await Test.findByPk(req.params.id);
     if (!test) return res.status(404).json({ error: 'Test not found' });
 
-    const data = req.body;
+    const prevSeriesId = test.seriesId;
+    const data = { ...req.body };
+    if ('scheduledAt' in data) data.scheduledAt = normalizeDateField(data.scheduledAt);
+    if ('expiresAt' in data) data.expiresAt = normalizeDateField(data.expiresAt);
+    if (data.seriesId === '') data.seriesId = null;
+
     if (data.negativeMarking) {
       data.negativeMarkingEnabled = data.negativeMarking.enabled;
       data.negativeMarkingValue = data.negativeMarking.value;
@@ -137,6 +162,8 @@ exports.updateTest = async (req, res) => {
     }
 
     await test.update(data);
+    if (prevSeriesId && prevSeriesId !== test.seriesId) await syncSeriesTestCount(prevSeriesId);
+    if (test.seriesId) await syncSeriesTestCount(test.seriesId);
     cache.delByPattern('tests:*');
     res.json({ success: true, data: test });
   } catch (err) {
@@ -149,7 +176,9 @@ exports.deleteTest = async (req, res) => {
   try {
     const test = await Test.findByPk(req.params.id);
     if (!test) return res.status(404).json({ error: 'Test not found' });
+    const prevSeriesId = test.seriesId;
     await test.destroy();
+    if (prevSeriesId) await syncSeriesTestCount(prevSeriesId);
     cache.delByPattern('tests:*');
     res.json({ success: true, message: 'Test deleted' });
   } catch (err) {
@@ -168,6 +197,18 @@ exports.startTest = async (req, res) => {
 
     // --- ACCESS CONTROL OVERRIDE ---
     const userObj = await User.findByPk(userId);
+    const isStaff = STAFF_ROLES.includes(userObj?.role);
+    if (test.scheduledAt && new Date(test.scheduledAt) > new Date() && !isStaff) {
+      const releaseDate = new Date(test.scheduledAt).toLocaleString('en-IN', {
+        day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+      });
+      return res.status(403).json({
+        error: `This test is scheduled and will be available from ${releaseDate}`,
+        notYetAvailable: true,
+        scheduledAt: test.scheduledAt,
+      });
+    }
+
     let hasAccess = test.isFree || test.price === 0 || userObj.role === 'superadmin' || userObj.role === 'institute';
 
     if (!hasAccess) {
