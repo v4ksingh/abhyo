@@ -508,19 +508,23 @@ exports.adminGetStats = async (req, res) => {
       limit: 6,
     });
 
+    const mappedCategories = categoryCounts.map(c => ({
+      category: c.category,
+      count: parseInt(c.get('count'), 10),
+    }));
+
     res.json({
       success: true,
       data: {
+        total: totalJobs,
         totalJobs,
         pendingReview,
         approved,
         published,
         rejected,
         addedToday,
-        categoryDistribution: categoryCounts.map(c => ({
-          category: c.category,
-          count: parseInt(c.get('count'), 10),
-        })),
+        categoryCounts: mappedCategories,
+        categoryDistribution: mappedCategories,
         upcomingDeadlines,
         recentActivity,
       },

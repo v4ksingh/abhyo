@@ -354,7 +354,7 @@ export default function GovernmentJobsAdmin() {
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5">
         <div className="bg-white p-4 rounded-xl border border-gray-200/80 shadow-sm hover:shadow-md transition-shadow">
           <div className="text-xs font-medium text-gray-500 uppercase tracking-wider">Total Jobs</div>
-          <div className="text-2xl font-extrabold text-gray-900 mt-1">{loadingStats ? '...' : stats?.total || 0}</div>
+          <div className="text-2xl font-extrabold text-gray-900 mt-1">{loadingStats ? '...' : (stats?.totalJobs ?? stats?.total ?? 0)}</div>
           <div className="text-[11px] text-gray-400 mt-1 flex items-center gap-1">
             <Layers className="w-3 h-3" /> All records
           </div>
